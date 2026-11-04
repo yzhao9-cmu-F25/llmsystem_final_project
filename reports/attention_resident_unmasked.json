@@ -1,0 +1,124 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5080 Laptop GPU",
+  "torch_version": "2.9.1+cu128",
+  "torch_cuda_version": "12.8",
+  "numpy_version": "2.3.5",
+  "settings": {
+    "seq_lens": [
+      33,
+      128
+    ],
+    "batch_size": 2,
+    "heads": 3,
+    "dim": 17,
+    "seed": 1234,
+    "warmup": 3,
+    "repeat": 3,
+    "no_causal": true,
+    "output": "../reports/attention_resident_unmasked.json"
+  },
+  "dtype": "float32",
+  "dropout": 0,
+  "requires_grad": false,
+  "rtol": 0.0001,
+  "atol": 1e-05,
+  "scope": "attention core forward only, no projections, head merge or backward",
+  "allocation": "resident workspace and shape metadata allocated before timing",
+  "copies": "resident_with_copies includes Q/K/V upload and output download using pageable host tensors",
+  "differences": "same matmul and softmax kernels, combined scale/mask kernel, strided K transpose, reused buffers",
+  "interpretation": "speedup includes wrapper and preprocessing changes, not a pure transfer-only ablation or FlashAttention speedup",
+  "results": [
+    {
+      "seq_len": 33,
+      "correctness": {
+        "hw4_fused": {
+          "max_abs_error": 2.612085704400968e-07,
+          "relative_l2_error": 1.7172614268223083e-07
+        },
+        "resident": {
+          "max_abs_error": 2.612085704400968e-07,
+          "relative_l2_error": 1.7172614268223083e-07
+        },
+        "resident_with_copies": {
+          "max_abs_error": 2.612085704400968e-07,
+          "relative_l2_error": 1.7172614268223083e-07
+        }
+      },
+      "wall_samples_ms": {
+        "hw4_fused": [
+          6.476862999988953,
+          6.553540999902907,
+          5.966999000065698
+        ],
+        "resident": [
+          0.13893100003770087,
+          0.1271329999781301,
+          0.1302910000049451
+        ],
+        "resident_with_copies": [
+          0.3067630000259669,
+          0.286674000108178,
+          0.3322740001294733
+        ]
+      },
+      "wall_median_ms": {
+        "hw4_fused": 6.476862999988953,
+        "resident": 0.1302910000049451,
+        "resident_with_copies": 0.3067630000259669
+      },
+      "resident_stream_samples_ms": [
+        0.197952002286911,
+        0.12566399574279785,
+        0.12131199985742569
+      ],
+      "resident_stream_median_ms": 0.12566399574279785,
+      "hw4_over_resident_with_copies": 21.113573017087127
+    },
+    {
+      "seq_len": 128,
+      "correctness": {
+        "hw4_fused": {
+          "max_abs_error": 6.508819578865399e-07,
+          "relative_l2_error": 2.721514266121006e-07
+        },
+        "resident": {
+          "max_abs_error": 6.508819578865399e-07,
+          "relative_l2_error": 2.721514266121006e-07
+        },
+        "resident_with_copies": {
+          "max_abs_error": 6.508819578865399e-07,
+          "relative_l2_error": 2.721514266121006e-07
+        }
+      },
+      "wall_samples_ms": {
+        "hw4_fused": [
+          10.385341999835873,
+          8.370113999944806,
+          7.469176000086009
+        ],
+        "resident": [
+          0.0803860000360146,
+          0.04667899997912173,
+          0.09578499998497136
+        ],
+        "resident_with_copies": [
+          0.20758999994541227,
+          0.17831200011642068,
+          0.22834200012766814
+        ]
+      },
+      "wall_median_ms": {
+        "hw4_fused": 8.370113999944806,
+        "resident": 0.0803860000360146,
+        "resident_with_copies": 0.20758999994541227
+      },
+      "resident_stream_samples_ms": [
+        0.08422400057315826,
+        0.0575999990105629,
+        0.07619199901819229
+      ],
+      "resident_stream_median_ms": 0.07619199901819229,
+      "hw4_over_resident_with_copies": 40.32041043473099
+    }
+  ]
+}
