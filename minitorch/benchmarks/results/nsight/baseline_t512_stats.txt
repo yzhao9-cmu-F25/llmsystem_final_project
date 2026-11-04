@@ -1,0 +1,42 @@
+=== nsys stats baseline_t512 ===
+date=Wed Nov  4 02:38:39 EST 2026
+host=v033.ib.bridges2.psc.edu
+seq_len=512
+
+Generating SQLite file benchmarks/results/nsight/baseline_t512.sqlite from benchmarks/results/nsight/baseline_t512.nsys-rep
+Processing [benchmarks/results/nsight/baseline_t512.sqlite] with [/jet/packages/cuda/v12.4.0/nsight-systems-2023.4.4/host-linux-x64/reports/cuda_api_sum.py]... 
+
+ ** CUDA API Summary (cuda_api_sum):
+
+ Time (%)  Total Time (ns)  Num Calls   Avg (ns)     Med (ns)    Min (ns)   Max (ns)   StdDev (ns)           Name         
+ --------  ---------------  ---------  -----------  -----------  ---------  ---------  -----------  ----------------------
+     58.4        310805302        504     616677.2       8576.5       6734   17996676    2776270.8  cudaMemcpy            
+     28.3        150783477          1  150783477.0  150783477.0  150783477  150783477          0.0  cuCtxCreate_v2        
+      6.6         34862721        504      69172.1       3163.0       2026    2257009     190326.0  cudaFree              
+      6.2         32783400        504      65046.4       3086.5       1640    1788305     149963.8  cudaMalloc            
+      0.5          2409969         65      37076.4      19849.0      10304    1098727     134632.5  cudaLaunchKernel      
+      0.1           310399         65       4775.4       4141.0       2877      14801       1972.1  cudaDeviceSynchronize 
+      0.0           184561        866        213.1        147.5         88       5791        286.8  cuGetProcAddress_v2   
+      0.0            17671          3       5890.3       3376.0       2788      11507       4873.1  cuInit                
+      0.0              349          2        174.5        174.5        168        181          9.2  cuModuleGetLoadingMode
+
+Processing [benchmarks/results/nsight/baseline_t512.sqlite] with [/jet/packages/cuda/v12.4.0/nsight-systems-2023.4.4/host-linux-x64/reports/cuda_gpu_kern_sum.py]... 
+
+ ** CUDA GPU Kernel Summary (cuda_gpu_kern_sum):
+
+ Time (%)  Total Time (ns)  Instances  Avg (ns)  Med (ns)  Min (ns)  Max (ns)  StdDev (ns)                                                  Name                                                
+ --------  ---------------  ---------  --------  --------  --------  --------  -----------  ----------------------------------------------------------------------------------------------------
+     48.2          3860542         32  120641.9    7520.0      3136    876279     289248.0  zipKernel(float *, int *, int *, int, int, float *, int *, int *, int, float *, int *, int *, int, …
+     28.8          2303914         25   92156.6    7392.0      2720    870072     235410.3  mapKernel(float *, int *, int *, int, float *, int *, int *, int, int)                              
+     18.2          1460018          6  243336.3  169758.5    169182    440988     118634.3  MatrixMultiplyKernel(float *, const int *, const int *, float *, const int *, const int *, float *,…
+      4.8           385212          2  192606.0  192606.0    192318    192894        407.3  reduceKernel(float *, int *, int *, int, float *, int *, int *, int, float, int, int)               
+
+Processing [benchmarks/results/nsight/baseline_t512.sqlite] with [/jet/packages/cuda/v12.4.0/nsight-systems-2023.4.4/host-linux-x64/reports/cuda_gpu_mem_time_sum.py]... 
+
+ ** CUDA GPU MemOps Summary (by Time) (cuda_gpu_mem_time_sum):
+
+ Time (%)  Total Time (ns)  Count  Avg (ns)   Med (ns)  Min (ns)  Max (ns)  StdDev (ns)           Operation          
+ --------  ---------------  -----  ---------  --------  --------  --------  -----------  ----------------------------
+     59.9        166894913    439   380170.6    1344.0      1311  17524027    2243863.2  [CUDA memcpy Host-to-Device]
+     40.1        111687049     65  1718262.3   21120.0      1600  14440504    4435568.7  [CUDA memcpy Device-to-Host]
+

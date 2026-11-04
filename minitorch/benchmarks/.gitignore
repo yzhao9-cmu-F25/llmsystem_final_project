@@ -1,4 +1,4 @@
-results/
+results/log/
 __pycache__/
 *.pyc
 *.nsys-rep

@@ -1,0 +1,2 @@
+seq_len,batch_size,n_embd,n_head,n_vocab,d_head,use_fused_kernel,warmup,iters,status,error,attn_fwd_med_s,attn_fwd_mean_s,attn_fwd_ms_per_token,attn_proj_s,attn_scores_s,attn_softmax_s,attn_av_s,model_fwd_med_s,model_fwd_mean_s,model_fwd_ms_per_token,step_fwd_med_s,step_bwd_med_s,step_opt_med_s,step_total_med_s,step_bwd_frac,step_ms_per_token
+512,8,256,8,10000,32,0,1,3,ok,,1.1322674416005611,1.1349387715260189,0.276432480859512,0.09184368047863245,0.4896107465028763,0.34440228436142206,0.1732563441619277,,,,,,,,,

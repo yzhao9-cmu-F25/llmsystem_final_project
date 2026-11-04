@@ -1,0 +1,39 @@
+{
+  "meta": {
+    "seq_lens": [
+      512
+    ],
+    "batch_size_arg": 0,
+    "token_budget": 4096,
+    "n_embd": 256,
+    "n_head": 8,
+    "n_vocab": 10000,
+    "use_fused_kernel": false,
+    "warmup": 1,
+    "iters": 3,
+    "tag": "nsys_run_512",
+    "cwd": "/jet/home/chsu11/llmsystem_final_project/minitorch"
+  },
+  "rows": [
+    {
+      "seq_len": 512,
+      "batch_size": 8,
+      "n_embd": 256,
+      "n_head": 8,
+      "n_vocab": 10000,
+      "d_head": 32,
+      "use_fused_kernel": 0,
+      "warmup": 1,
+      "iters": 3,
+      "status": "ok",
+      "error": "",
+      "attn_fwd_med_s": 1.152256571687758,
+      "attn_fwd_mean_s": 1.1517991448442142,
+      "attn_fwd_ms_per_token": 0.28131263957220654,
+      "attn_proj_s": 0.09140633698552847,
+      "attn_scores_s": 0.4925589933991432,
+      "attn_softmax_s": 0.3460428277030587,
+      "attn_av_s": 0.1782237570732832
+    }
+  ]
+}

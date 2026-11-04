@@ -5,13 +5,13 @@
 #SBATCH -t 12:00:00
 #SBATCH --gpus=v100:1
 #SBATCH --job-name=attn-tsweep
-#SBATCH --output=benchmarks/results/attn_tsweep_%j.out
-#SBATCH --error=benchmarks/results/attn_tsweep_%j.err
+#SBATCH --output=benchmarks/results/log/attn_tsweep_%j.out
+#SBATCH --error=benchmarks/results/log/attn_tsweep_%j.err
 
 set -euo pipefail
 
 cd ~/llmsystem_final_project/minitorch/
-mkdir -p benchmarks/results
+mkdir -p benchmarks/results/log/
 
 echo "host=$(hostname)"
 echo "date=$(date)"
