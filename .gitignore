@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.venv/
+venv/
+
+# Compiled CUDA / native libs
+*.so
+*.o
+*.a
+
+# Profiler artifacts
+*.nsys-rep
+*.nsys-rep.sqlite
+*.ncu-rep
+*.qdrep
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/

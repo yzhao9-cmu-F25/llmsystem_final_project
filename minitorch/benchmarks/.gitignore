@@ -1,3 +1,7 @@
 results/
 __pycache__/
 *.pyc
+*.nsys-rep
+*.nsys-rep.sqlite
+*.ncu-rep
+*.qdrep
