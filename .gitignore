@@ -16,3 +16,5 @@ reports/*.sqlite-*
 reports/*.md
 reports/*_profiled*.json
 reports/*_ncu_run.json
+
+.python-version
