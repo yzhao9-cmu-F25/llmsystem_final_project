@@ -184,7 +184,13 @@ def attention_kv_tile_backward(
         scale = float(1.0 / np.sqrt(D))
     if causal:
         k_positions = k_start + np.arange(K_bsize)
-    for q_start in range(0, K_bsize, block_q):
+    T = Q.shape[0]
+    # Inner loop covers every query row of the sequence, not just K_bsize rows.
+    for q_start in range(0, T, block_q):
+        # Skip query tiles that lie entirely before this K tile (all masked).
+        # Using the unclamped end is conservative for a partial last tile.
+        if causal and q_start + block_q - 1 < k_start:
+            continue
         Q_blk = Q[q_start : q_start + block_q]
         dO_blk = dO[q_start : q_start + block_q]
         S_blk = scale * (Q_blk @ K_blk.T)
@@ -270,7 +276,8 @@ if __name__ == "__main__":
     # Test backward pass
     do = np.random.randn(B, H, T, D).astype(np.float32)
     dQ1, dK1, dV1 = dense_backward(q, k, v, o1, do, l1)
-    dQ2, dK2, dV2 = tiled_backward(q, k, v, o2, do, l2)
+    # Unequal, non-dividing tile sizes so multiple and partial tiles are exercised.
+    dQ2, dK2, dV2 = tiled_backward(q, k, v, o2, do, l2, block_q=2, block_k=3)
     print("dQ max diff:", np.max(np.abs(dQ1 - dQ2)))
     print("dK max diff:", np.max(np.abs(dK1 - dK2)))
     print("dV max diff:", np.max(np.abs(dV1 - dV2)))
