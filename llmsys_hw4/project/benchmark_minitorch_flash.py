@@ -3,6 +3,7 @@
 Usage (from llmsys_hw4/):
     python -m project.benchmark_minitorch_flash                    # default lengths
     python -m project.benchmark_minitorch_flash --lengths 512 8192
+    python -m project.benchmark_minitorch_flash --flash-only --label v2-4warp --out results/v2-4warp.json
 
 Each (implementation, length) runs in its own subprocess, so an out-of-memory
 kill only loses that one cell instead of the whole sweep, and every peak-memory
@@ -17,7 +18,10 @@ Memory column meaning:
 """
 
 import argparse
+import datetime
+import hashlib
 import json
+import pathlib
 import subprocess
 import sys
 import time
@@ -25,6 +29,7 @@ import tracemalloc
 from statistics import median
 
 MODES = ("flash", "unfused", "hw4_fused_softmax")
+KERNEL_SRC = pathlib.Path("src/flash_attention.cu")
 DEFAULT_LENGTHS = (512, 1024, 2048, 4096)
 
 
@@ -187,12 +192,12 @@ def cell(result, key, spec):
     return format(result[key], spec) if result["status"] == "ok" else result["status"]
 
 
-def print_length_table(length, results):
+def print_length_table(results, modes):
     flash = results["flash"]
     base_fwd = flash["fwd"] if flash["status"] == "ok" else None
     base_bwd = flash["bwd"] if flash["status"] == "ok" else None
     body = []
-    for mode in MODES:
+    for mode in modes:
         r = results[mode]
         ok = r["status"] == "ok"
         body.append(
@@ -207,41 +212,74 @@ def print_length_table(length, results):
             )
         )
     print_table(("implementation", "fwd_ms", "bwd_ms", "fwd_vs_flash", "bwd_vs_flash", "peak_mem_MB", "mem_on"), body)
-    for mode in MODES:
+    for mode in modes:
         if results[mode].get("error"):
             print(f"  {mode}: {results[mode]['error']}")
+
+
+def run_metadata(args, torch):
+    """Everything needed to tell later which kernel and settings produced a result file."""
+    try:
+        commit = subprocess.run(["git", "-c", "safe.directory=*", "rev-parse", "--short", "HEAD"],
+                                capture_output=True, text=True).stdout.strip() or "unknown"
+    except OSError:
+        commit = "unknown"
+    return {
+        "label": args.label,
+        "date": datetime.datetime.now().isoformat(timespec="seconds"),
+        "gpu": torch.cuda.get_device_name(),
+        # The remote copy is synced with scp, so the git commit may not match the
+        # kernel that actually ran; the source hash always does.
+        "git_commit": commit,
+        "kernel_md5": hashlib.md5(KERNEL_SRC.read_bytes()).hexdigest(),
+        "batch": args.batch, "heads": args.heads, "dim": args.dim, "causal": True, "dtype": "fp32",
+        "flash_timing": "median of 5 after 2 warmup",
+        "baseline_timing": f"median of {args.baseline_repeats} after 1 warmup",
+    }
 
 
 def run_sweep(args):
     import torch
 
+    modes = ("flash",) if args.flash_only else MODES
+    meta = run_metadata(args, torch)
     print(
-        f"{torch.cuda.get_device_name()} | B={args.batch} H={args.heads} D={args.dim} | causal FP32"
-        f" | flash: median of 5 (2 warmup), minitorch: median of {args.baseline_repeats} (1 warmup)\n",
+        f"{meta['gpu']} | B={args.batch} H={args.heads} D={args.dim} | causal FP32"
+        f" | kernel {meta['kernel_md5'][:8]}" + (f" | {args.label}" if args.label else "")
+        + f"\nflash: {meta['flash_timing']}"
+        + ("" if args.flash_only else f", minitorch: {meta['baseline_timing']}") + "\n",
         flush=True,
     )
-    history = {mode: [] for mode in MODES}
+    history = {mode: [] for mode in modes}
     summary = []
+    records = []
     for length in args.lengths:
         shape = (args.batch, args.heads, length, args.dim)
         print(f"### L = {length}", flush=True)
         results = {}
-        for mode in MODES:
+        for mode in modes:
             if should_skip(mode, length, history):
                 results[mode] = {"status": "skip"}
             else:
                 results[mode] = launch(mode, shape, args)
                 history[mode].append((length, results[mode]["status"]))
-        print_length_table(length, results)
+            records.append({"length": length, "mode": mode, **results[mode]})
+        print_length_table(results, modes)
         summary.append((length, results))
 
     print("### Summary (bwd_ms / peak_mem_MB)")
-    header = ("L", *(f"{m} bwd" for m in MODES), *(f"{m} MB" for m in MODES))
+    header = ("L", *(f"{m} bwd" for m in modes), *(f"{m} MB" for m in modes))
     body = [
-        (str(length), *(cell(r[m], "bwd", ".3f") for m in MODES), *(cell(r[m], "mem_mb", ".1f") for m in MODES))
+        (str(length), *(cell(r[m], "bwd", ".3f") for m in modes), *(cell(r[m], "mem_mb", ".1f") for m in modes))
         for length, r in summary
     ]
     print_table(header, body)
+
+    if args.out:
+        out = pathlib.Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({"meta": meta, "results": records}, indent=2) + "\n")
+        print(f"saved {out}")
 
 
 def main():
@@ -253,6 +291,10 @@ def main():
     parser.add_argument(
         "--baseline-repeats", type=int, default=3, help="timed MiniTorch iterations per cell (they get slow at large L)"
     )
+    parser.add_argument("--flash-only", action="store_true",
+                        help="skip the MiniTorch baselines (they do not change between kernel versions)")
+    parser.add_argument("--label", help="version name stored in the output, e.g. v1-baseline")
+    parser.add_argument("--out", help="write results + metadata as JSON, e.g. results/v1-baseline.json")
     # internal: worker-mode arguments
     parser.add_argument("--worker", choices=MODES, help=argparse.SUPPRESS)
     parser.add_argument("--shape", type=int, nargs=4, help=argparse.SUPPRESS)

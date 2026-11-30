@@ -1,0 +1,120 @@
+{
+  "meta": {
+    "label": "v1-baseline",
+    "date": "2026-11-30T10:22:17",
+    "gpu": "Tesla V100-PCIE-32GB",
+    "git_commit": "unknown",
+    "kernel_md5": "c43c4fa39fbe395677cab99139575766",
+    "batch": 1,
+    "heads": 8,
+    "dim": 32,
+    "causal": true,
+    "dtype": "fp32",
+    "flash_timing": "median of 5 after 2 warmup",
+    "baseline_timing": "median of 3 after 1 warmup"
+  },
+  "results": [
+    {
+      "length": 512,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.2676956355571747,
+      "bwd": 2.262622117996216,
+      "mem_mb": 4.03125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 512,
+      "mode": "unfused",
+      "status": "ok",
+      "fwd": 158.84947404265404,
+      "bwd": 586.8590101599693,
+      "mem_mb": 147.7829942703247,
+      "mem_where": "host"
+    },
+    {
+      "length": 512,
+      "mode": "hw4_fused_softmax",
+      "status": "ok",
+      "fwd": 90.17157927155495,
+      "bwd": 359.44635793566704,
+      "mem_mb": 107.54156112670898,
+      "mem_where": "host"
+    },
+    {
+      "length": 1024,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.612650066614151,
+      "bwd": 6.400059908628464,
+      "mem_mb": 8.0625,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 1024,
+      "mode": "unfused",
+      "status": "ok",
+      "fwd": 895.8431743085384,
+      "bwd": 3019.1423818469048,
+      "mem_mb": 583.4071702957153,
+      "mem_where": "host"
+    },
+    {
+      "length": 1024,
+      "mode": "hw4_fused_softmax",
+      "status": "ok",
+      "fwd": 571.6639049351215,
+      "bwd": 1681.5187223255634,
+      "mem_mb": 423.0434684753418,
+      "mem_where": "host"
+    },
+    {
+      "length": 2048,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 1.6515105962753296,
+      "bwd": 21.122131496667862,
+      "mem_mb": 16.125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 2048,
+      "mode": "unfused",
+      "status": "ok",
+      "fwd": 3544.5506647229195,
+      "bwd": 11371.093653142452,
+      "mem_mb": 2318.6581773757935,
+      "mem_where": "host"
+    },
+    {
+      "length": 2048,
+      "mode": "hw4_fused_softmax",
+      "status": "FAIL",
+      "error": "exit -6"
+    },
+    {
+      "length": 4096,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 4.750657826662064,
+      "bwd": 70.93483582139015,
+      "mem_mb": 32.25,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 4096,
+      "mode": "unfused",
+      "status": "ok",
+      "fwd": 14029.733397066593,
+      "bwd": 47479.311771690845,
+      "mem_mb": 9245.15987110138,
+      "mem_where": "host"
+    },
+    {
+      "length": 4096,
+      "mode": "hw4_fused_softmax",
+      "status": "FAIL",
+      "error": "exit -6"
+    }
+  ]
+}

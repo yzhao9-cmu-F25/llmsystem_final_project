@@ -1,5 +1,41 @@
 # llmsystem_final_project
 
+## TODO
+
+### 1. Experiment infrastructure
+- [x] Sequence-length sweep benchmark (L = 512 … 4096), per-cell subprocess so OOM does not kill the sweep
+- [x] `--flash-only`, `--label`, `--out results/<tag>.json` (records GPU, date, `kernel_md5`, settings)
+- [x] Tag the V1 kernel as `v1-baseline`
+- [x] Save the full V1 sweep (incl. MiniTorch baselines) as `results/v1-baseline.json`
+- [ ] Label the HW4 fused-softmax L > 1024 abort as `UNSUP` instead of `FAIL`
+- [ ] Run `--lengths 8192` to record the MiniTorch OOM point
+
+### 2. Isolated kernel optimizations (one commit + tag + `--flash-only` sweep each)
+- [ ] `v2-4warp`: D=32 four-warp query split only, without contiguous Q/dO loads
+- [ ] `v3-contig`: add contiguous Q/dO loads on top, keep only if it helps
+- [ ] Reduce dQ `atomicAdd` contention (bwd/fwd is ~15x at L=4096, target ~2.5–3x)
+- [ ] Check every step at D=64 as well (or document D=32-only optimizations)
+- [ ] For each version keep: fwd/bwd ms per L, peak GPU memory, 85 tests pass, max error vs fp64
+
+### 3. Profiling (explains *why* each step is faster)
+- [ ] ncu per version: DRAM bytes read/write, achieved occupancy, registers/thread, smem/block, atomic throughput
+- [ ] Roofline plot on V100 with every version marked
+
+### 4. Baselines and comparisons
+- [ ] FA1-style forward (KV-outer loop, rescale O in HBM) as an ablation against our FA2-style partitioning
+- [ ] PyTorch SDPA on V100 (memory-efficient backend; official FlashAttention-2 needs sm80+)
+
+### 5. End-to-end integration (MiniTorch MHA, machine translation)
+- [ ] Key padding mask support in the kernel (decoder needs it, causal-only today)
+- [ ] Decide attention dropout handling (set to 0 for all compared runs, or in-kernel RNG)
+- [ ] Short training run (a few hundred steps): loss curve matches the HW4 implementation
+- [ ] Final full epoch with the final kernel: tokens/s, peak memory, BLEU vs HW4 fused
+- [ ] Extra run with larger `model_max_length` (e.g. 256/512), since L=40 hides the memory benefit
+
+### 6. Poster
+- [ ] Figures generated from `results/*.json`: time vs L, memory vs L (log-log), per-optimization ablation bars
+- [ ] Note what drives each speedup (framework/PCIe overhead vs IO-awareness vs kernel tuning)
+
 ## Running the benchmark
 
 ### Build, test, benchmark
@@ -20,8 +56,20 @@ Options:
 | `--lengths L1 L2 ...` | `512 1024 2048 4096` | sequence lengths to sweep |
 | `--batch` / `--heads` / `--dim` | `1` / `8` / `32` | other shape dims |
 | `--baseline-repeats N` | `3` | timed MiniTorch iterations per cell (slow at large L) |
+| `--flash-only` | off | skip the MiniTorch baselines (they do not depend on our kernel) |
+| `--label NAME` | none | version name stored in the output, e.g. `v2-4warp` |
+| `--out PATH` | none | save results + metadata (GPU, date, `kernel_md5`, settings) as JSON |
 
 Example: `python -m project.benchmark_minitorch_flash --lengths 512` reproduces the single-shape table below.
+
+Per-optimization run (a few seconds, baselines are already in `results/v1-baseline.json`):
+
+```bash
+python -m project.benchmark_minitorch_flash --flash-only --label v2-4warp --out results/v2-4warp.json
+```
+
+`kernel_md5` identifies the exact `src/flash_attention.cu` that ran, since the remote copy is synced
+with scp and its git commit may not match.
 
 Output: one Markdown table per length (printed as soon as that length finishes), then a summary table.
 Each (implementation, length) runs in its own subprocess, so an out-of-memory kill shows up as `OOM`
