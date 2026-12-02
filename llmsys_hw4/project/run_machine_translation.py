@@ -183,7 +183,7 @@ def loss_fn(batch, model):
     return ((loss * label_token_weights).sum() / label_token_weights.sum())
 
 
-def train(model, optimizer, examples, n_samples, collate_fn, batch_size, desc):
+def train(model, optimizer, examples, n_samples, collate_fn, batch_size, desc, log_file=None):
     model.train()
     random.shuffle(examples)
     examples = examples[:n_samples]
@@ -209,6 +209,12 @@ def train(model, optimizer, examples, n_samples, collate_fn, batch_size, desc):
         # print(f"Opt.step: {t3 - t2}")
 
         batch_time = time.time() - t0
+        if log_file is not None:
+            log_file.write(json.dumps({
+                'step': i // batch_size, 'loss': loss.item(),
+                'tokens_per_sec': float(np.prod(batch['input_ids'].shape) / batch_time),
+                'fwd_s': t1 - t0, 'bwd_s': t2 - t1, 'opt_s': t3 - t2}) + '\n')
+            log_file.flush()
         prog_bar.set_postfix(
             tokens_per_sec=np.prod(batch['input_ids'].shape) / batch_time,
             loss=loss.item(),
@@ -221,6 +227,12 @@ def parse_args():
         
     parser = argparse.ArgumentParser()
     parser.add_argument('--use-fused-kernel', type=str2bool, default=False)
+    parser.add_argument('--use-flash-attention', type=str2bool, default=False)
+    parser.add_argument('--attn-dropout', type=str2bool, default=True,
+                        help='dropout on attention probabilities (always off with flash attention)')
+    parser.add_argument('--samples-per-epoch', type=int, default=20000)
+    parser.add_argument('--n-epochs', type=int, default=1)
+    parser.add_argument('--log', help='write per-step loss / tokens per sec / timings as JSON lines')
     return parser.parse_args()
 
 
@@ -252,8 +264,13 @@ def main(dataset_name='bbaaaa/iwslt14-de-en-preprocess',
         'p_dropout'   : 0.1,  # x_pdrop
         'ln_eps'      : 1e-5, # layer_norm_epsilon
         'backend'     : backend,
-        'use_fused_kernel': args.use_fused_kernel
+        'use_fused_kernel': args.use_fused_kernel,
+        'use_flash_attention': args.use_flash_attention,
+        'attn_dropout': args.attn_dropout,
     }
+    n_epochs = args.n_epochs
+    samples_per_epoch = args.samples_per_epoch
+    log_file = open(args.log, 'a') if args.log else None
 
     model = DecoderLM(**config)
     optimizer = minitorch.Adam(model.parameters(), lr=learning_rate)
@@ -286,7 +303,8 @@ def main(dataset_name='bbaaaa/iwslt14-de-en-preprocess',
             n_samples=samples_per_epoch,
             batch_size=batch_size,
             collate_fn=collate_fn,
-            desc=desc)
+            desc=desc,
+            log_file=log_file)
 
 
 if __name__ == '__main__':
