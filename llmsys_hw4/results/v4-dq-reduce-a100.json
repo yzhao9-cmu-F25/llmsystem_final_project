@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "label": "v4-dq-reduce-a100",
+    "date": "2026-12-02T04:32:17",
+    "gpu": "NVIDIA A100-SXM4-40GB",
+    "git_commit": "unknown",
+    "kernel_md5": "63da5420f0d56f21c57f704f8611ef27",
+    "batch": 1,
+    "heads": 8,
+    "dim": 32,
+    "causal": true,
+    "dtype": "fp32",
+    "flash_timing": "median of 5 after 2 warmup",
+    "baseline_timing": "median of 3 after 1 warmup"
+  },
+  "results": [
+    {
+      "length": 512,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.11180199999927254,
+      "bwd": 0.651140999998745,
+      "mem_mb": 4.03125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 1024,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.22120399999892015,
+      "bwd": 1.3081520000000069,
+      "mem_mb": 8.0625,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 2048,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.4955180000010273,
+      "bwd": 3.3747660000003066,
+      "mem_mb": 16.125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 4096,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 1.5784369999991554,
+      "bwd": 10.482852000002651,
+      "mem_mb": 32.25,
+      "mem_where": "GPU"
+    }
+  ]
+}

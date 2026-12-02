@@ -86,6 +86,16 @@ __device__ __forceinline__ void online_softmax_tile(
     m = m_new;
 }
 
+// Sum x over the 32 lanes of a warp; every lane gets the total.
+// Every lane of the warp must call this (it uses the full-warp mask).
+__device__ __forceinline__ float warp_sum(float x) {
+    // 5 rounds of __shfl_xor_sync with offset 16, 8, 4, 2, 1
+    for (int offset = 16; offset > 0; offset /= 2) {
+        x += __shfl_xor_sync(0xffffffff, x, offset);
+    }
+    return x;
+}
+
 // Forward
 // grid  = (ceil(T / BLOCK_Q), B * H)
 // block = (Warps * BLOCK_Q)
@@ -146,8 +156,8 @@ __global__ void flash_attn_fwd_kernel(const float* __restrict__ q,
         }
         __syncwarp();
         if (valid) {
-            online_softmax_tile<D>(q_r, K_blk[warp], V_blk[warp], start, row, T, scale,
-                                   causal, m, l, u);
+            online_softmax_tile<D>(q_r, K_blk[warp], V_blk[warp], start, row, T,
+                                   scale, causal, m, l, u);
         }
         // the next tile overwrites this warp's shared memory
         __syncwarp();
@@ -191,9 +201,11 @@ __global__ void flash_attn_fwd_kernel(const float* __restrict__ q,
                 l_all += c * l_part[w][r];
                 u_all += c * u_part[w][r][d];
             }
-            out[base + static_cast<size_t>(q_start + r) * D + d] = u_all / l_all;
+            out[base + static_cast<size_t>(q_start + r) * D + d] =
+                u_all / l_all;
             if (d == 0)
-                lse[static_cast<size_t>(bh) * T + q_start + r] = m_all + logf(l_all);
+                lse[static_cast<size_t>(bh) * T + q_start + r] =
+                    m_all + logf(l_all);
         }
     }
 }
@@ -245,7 +257,7 @@ __global__ void flash_attn_bwd_kernel(
     const size_t row_base = static_cast<size_t>(bh) * T;
     const size_t k_offset = (row_base + k_row) * D;
 
-    float k_r[D], v_r[D];
+    float k_r[D] = {0}, v_r[D] = {0};
     float dk_acc[D] = {0};
     float dv_acc[D] = {0};
     if (valid_key) {
@@ -280,28 +292,41 @@ __global__ void flash_attn_bwd_kernel(
 
         __syncthreads();
 
-        if (valid_key) {
-            for (int i = warp; i < q_count; i += Warps) {
-                const int q_row = q_start + i;
-                if (causal && k_row > q_row)
-                    continue;
+        for (int i = warp; i < q_count; i += Warps) {
+            const int q_row = q_start + i;
+            const bool active = valid_key && !(causal && k_row > q_row);
 
-                float score = 0.f;
-                float dp = 0.f;
+            float score = 0.f;
+            float dp = 0.f;
 #pragma unroll
-                for (int d = 0; d < D; ++d) {
-                    score += Q_blk[i][d] * k_r[d];
-                    dp += dO_blk[i][d] * v_r[d];
-                }
-                const float p = expf(scale * score - lse_blk[i]);
-                const float scaled_ds = scale * p * (dp - delta_blk[i]);
-                const size_t q_offset = (row_base + q_row) * D;
+            for (int d = 0; d < D; ++d) {
+                score += Q_blk[i][d] * k_r[d];
+                dp += dO_blk[i][d] * v_r[d];
+            }
+
+            float p = expf(scale * score - lse_blk[i]);
+            float scaled_ds = scale * p * (dp - delta_blk[i]);
+
+            if (!active) {
+                p = 0.f;
+                scaled_ds = 0.f;
+            }
+
+            const size_t q_offset = (row_base + q_row) * D;
+            float dq_mine[(D + 31) / 32] = {0};
 #pragma unroll
-                for (int d = 0; d < D; ++d) {
-                    dv_acc[d] += p * dO_blk[i][d];
-                    dk_acc[d] += scaled_ds * Q_blk[i][d];
-                    atomicAdd(&dq[q_offset + d], scaled_ds * k_r[d]);
-                }
+            for (int d = 0; d < D; ++d) {
+                dv_acc[d] += p * dO_blk[i][d];
+                dk_acc[d] += scaled_ds * Q_blk[i][d];
+                const float s = warp_sum(scaled_ds * k_r[d]);
+                if ((d & 31) == lane)
+                    dq_mine[d / 32] = s;
+            }
+#pragma unroll
+            for (int c = 0; c < (D + 31) / 32; ++c) {
+                const int d = c * 32 + lane;
+                if (d < D)
+                    atomicAdd(&dq[q_offset + d], dq_mine[c]);
             }
         }
 
@@ -349,8 +374,8 @@ static void launch_forward(const float* q, const float* k, const float* v,
                            bool causal, cudaStream_t stream) {
     dim3 grid((T + BLOCK_Q - 1) / BLOCK_Q, BH);
     constexpr int warps = D == 32 ? 4 : 1;
-    flash_attn_fwd_kernel<D, warps>
-        <<<grid, warps * BLOCK_Q, 0, stream>>>(q, k, v, out, lse, T, scale, causal);
+    flash_attn_fwd_kernel<D, warps><<<grid, warps * BLOCK_Q, 0, stream>>>(
+        q, k, v, out, lse, T, scale, causal);
 }
 
 template <int D>
