@@ -22,8 +22,10 @@ def get_dataset(dataset_name, model_max_length):
     """
     Obtain IWSLT (de-en) dataset.
     """
+    # datasets>=4 no longer runs dataset loading scripts; this dataset ships one, so read
+    # the Hub's auto-converted parquet copy of the same data instead.
     dataset = {
-        split: datasets.load_dataset(dataset_name, split=split)['translation']
+        split: datasets.load_dataset(dataset_name, revision='refs/convert/parquet', split=split)['translation']
         for split in ['train', 'validation', 'test']
     }
     src_key, tgt_key = 'de', 'en'
@@ -211,7 +213,7 @@ def train(model, optimizer, examples, n_samples, collate_fn, batch_size, desc, l
         batch_time = time.time() - t0
         if log_file is not None:
             log_file.write(json.dumps({
-                'step': i // batch_size, 'loss': loss.item(),
+                'step': i // batch_size, 'loss': float(loss.item()),
                 'tokens_per_sec': float(np.prod(batch['input_ids'].shape) / batch_time),
                 'fwd_s': t1 - t0, 'bwd_s': t2 - t1, 'opt_s': t3 - t2}) + '\n')
             log_file.flush()
