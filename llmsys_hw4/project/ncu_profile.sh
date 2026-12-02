@@ -33,6 +33,10 @@ METRICS=(
   lts__t_sectors_op_atom.sum
   l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum
   smsp__inst_executed.sum
+  # warp stall breakdown: cycles a warp waits per issued instruction, split by reason
+  smsp__issue_active.avg.pct_of_peak_sustained_active
+  smsp__average_warp_latency_per_inst_issued.ratio
+  "regex:smsp__average_warps_issue_stalled_.*_per_issue_active\.ratio"
 )
 metrics=$(IFS=,; echo "${METRICS[*]}")
 
