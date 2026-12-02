@@ -230,6 +230,56 @@ RESULTS = {
 }
 
 
+def figure_v4(color):
+    """v4: how one row of dQ is written by the backward kernel, before vs after."""
+    w, h = 760, 362
+    s = Svg(color)
+    s.text(20, 28, "v4-dq-reduce", 18, weight=600)
+    s.text(20, 48, "backward kernel only · one warp = 32 keys (one per lane) · writing dQ for one query row i",
+           12, "muted")
+    lane_y = [96 + 22 * j for j in range(8)]  # 8 of the 32 lanes are drawn
+
+    # left panel: every lane atomically adds into the same address
+    s.rect(16, 66, 356, 284, stroke="muted", rx=8)
+    s.text(32, 88, "v1–v3: 32 lanes → the same address", 13, weight=600)
+    for j, y in enumerate(lane_y):
+        s.rect(32, y, 64, 16, fill="w0", fill_opacity=0.18, stroke="w0", rx=2)
+        s.text(38, y + 12, f"lane {j}", 10.5, mono=True)
+        s.line(96, y + 8, 236, 172, "acc", 1.2)
+    s.rect(236, 158, 100, 28, fill="acc", fill_opacity=0.15, stroke="acc", sw=2, rx=4)
+    s.text(286, 177, "dq[i][d]", 12, anchor="middle", mono=True)
+    s.text(32, lane_y[-1] + 34, "⋮  (32 lanes per warp)", 11, "muted")
+    s.text(32, 322, "32 atomicAdds per (i, d), queued in L2;", 11.5)
+    s.text(32, 338, "1024 per row → 3.22 G L2 atomic sectors", 11.5, "acc")
+
+    # right panel: butterfly sum in registers, then lane d writes column d
+    s.rect(388, 66, 356, 284, stroke="acc", sw=2, rx=8, dash="6 4")
+    s.rect(388 + 356 - 112, 56, 100, 20, fill="acc", rx=10)
+    s.text(388 + 356 - 62, 70, "changed in v4", 11, "on-acc", "middle", 600)
+    s.text(404, 88, "v4: sum in registers, then 1 write each", 13, weight=600)
+    cols = [404, 456, 508, 560]
+    for r, offset in enumerate((4, 2, 1)):
+        for j, y in enumerate(lane_y):
+            s.line(cols[r], y + 8, cols[r + 1], lane_y[j ^ offset] + 8, "w0", 0.9)
+            s.line(cols[r], y + 8, cols[r + 1], y + 8, "w0", 0.9)
+    for c in cols:
+        for y in lane_y:
+            s.rect(c - 3, y + 5, 6, 6, fill="w0", rx=3)
+    for k, (c0, c1) in enumerate(zip(cols, cols[1:])):
+        s.text((c0 + c1) / 2, lane_y[-1] + 34, f"xor {(4, 2, 1)[k]}", 11, "muted", "middle")
+    s.text(404, lane_y[-1] + 52, "(8 lanes drawn; a full warp uses xor 16, 8, 4, 2, 1)", 10.5, "muted")
+    for j, y in enumerate(lane_y):
+        s.line(563, y + 8, 640, y + 8, "w1", 1.4)
+        s.rect(640, y, 88, 16, fill="w1", fill_opacity=0.18, stroke="w1", rx=2)
+        s.text(646, y + 12, f"dq[i][{j}]", 10.5, mono=True)
+    s.text(404, 322, "5 × __shfl_xor_sync, then lane d → dq[i][d]:", 11.5)
+    s.text(404, 338, "32 atomics per row, one instruction → 12.7 M sectors", 11.5, "w1")
+    label = ("v4: the warp sums its 32 dQ contributions with shuffles, then lane d writes column d, "
+             "instead of 32 lanes atomically adding into one address.")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" '
+            f'aria-label="{label}">' + "".join(s.parts) + "</svg>"), label
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--page", help="also write an HTML preview page to this path")
@@ -241,6 +291,9 @@ def main():
         svg, _ = figure(version, lambda name: FILE_COLORS[name])
         (out / f"kernel_v{version}.svg").write_text(svg + "\n")
         print(f"wrote {out / f'kernel_v{version}.svg'}")
+    svg, _ = figure_v4(lambda name: FILE_COLORS[name])
+    (out / "kernel_v4.svg").write_text(svg + "\n")
+    print(f"wrote {out / 'kernel_v4.svg'}")
 
     if args.page:
         blocks = []
