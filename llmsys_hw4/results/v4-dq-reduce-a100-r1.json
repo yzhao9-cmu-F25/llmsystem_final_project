@@ -1,0 +1,120 @@
+{
+  "meta": {
+    "label": "v4-dq-reduce-a100-r1",
+    "date": "2026-12-02T07:37:59",
+    "gpu": "NVIDIA A100-SXM4-40GB",
+    "git_commit": "unknown",
+    "kernel_md5": "63da5420f0d56f21c57f704f8611ef27",
+    "batch": 1,
+    "heads": 8,
+    "dim": 32,
+    "causal": true,
+    "dtype": "fp32",
+    "flash_timing": "median of 5 after 2 warmup",
+    "baseline_timing": "median of 3 after 1 warmup"
+  },
+  "results": [
+    {
+      "length": 512,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.11676300000118545,
+      "bwd": 0.6549929999977167,
+      "mem_mb": 4.03125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 512,
+      "mode": "unfused",
+      "status": "ok",
+      "fwd": 130.39752799999604,
+      "bwd": 457.6133599999963,
+      "mem_mb": 147.7600908279419,
+      "mem_where": "host"
+    },
+    {
+      "length": 512,
+      "mode": "hw4_fused_softmax",
+      "status": "ok",
+      "fwd": 75.41134600000277,
+      "bwd": 239.7531860000015,
+      "mem_mb": 107.57738876342773,
+      "mem_where": "host"
+    },
+    {
+      "length": 1024,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.2192320000062864,
+      "bwd": 1.2930259999990312,
+      "mem_mb": 8.0625,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 1024,
+      "mode": "unfused",
+      "status": "ok",
+      "fwd": 642.5106969999988,
+      "bwd": 2143.992654999998,
+      "mem_mb": 583.3806047439575,
+      "mem_where": "host"
+    },
+    {
+      "length": 1024,
+      "mode": "hw4_fused_softmax",
+      "status": "ok",
+      "fwd": 422.84021099999336,
+      "bwd": 1219.7609319999997,
+      "mem_mb": 423.08181381225586,
+      "mem_where": "host"
+    },
+    {
+      "length": 2048,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.49173100001098646,
+      "bwd": 3.372820000009824,
+      "mem_mb": 16.125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 2048,
+      "mode": "unfused",
+      "status": "ok",
+      "fwd": 2289.6874470000057,
+      "bwd": 7650.597426000005,
+      "mem_mb": 2318.6344499588013,
+      "mem_where": "host"
+    },
+    {
+      "length": 2048,
+      "mode": "hw4_fused_softmax",
+      "status": "FAIL",
+      "error": "  what():  Sequence length greater than 512 is currently not supported"
+    },
+    {
+      "length": 4096,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 1.5944239999896581,
+      "bwd": 10.422755000007555,
+      "mem_mb": 32.25,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 4096,
+      "mode": "unfused",
+      "status": "ok",
+      "fwd": 8459.480286000002,
+      "bwd": 28180.112309999997,
+      "mem_mb": 9245.134861946106,
+      "mem_where": "host"
+    },
+    {
+      "length": 4096,
+      "mode": "hw4_fused_softmax",
+      "status": "FAIL",
+      "error": "  what():  Sequence length greater than 512 is currently not supported"
+    }
+  ]
+}

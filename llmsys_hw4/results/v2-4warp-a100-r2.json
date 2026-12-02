@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "label": "v2-4warp-a100-r2",
+    "date": "2026-12-02T07:36:16",
+    "gpu": "NVIDIA A100-SXM4-40GB",
+    "git_commit": "unknown",
+    "kernel_md5": "ab6ad18faa81e980aadce7437a1d0915",
+    "batch": 1,
+    "heads": 8,
+    "dim": 32,
+    "causal": true,
+    "dtype": "fp32",
+    "flash_timing": "median of 5 after 2 warmup",
+    "baseline_timing": "median of 3 after 1 warmup"
+  },
+  "results": [
+    {
+      "length": 512,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.20752500000043028,
+      "bwd": 1.990632999998354,
+      "mem_mb": 4.03125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 1024,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.4924400000021478,
+      "bwd": 6.0154680000010785,
+      "mem_mb": 8.0625,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 2048,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 1.2987480000035134,
+      "bwd": 22.226824000000533,
+      "mem_mb": 16.125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 4096,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 3.359152000001586,
+      "bwd": 62.440371000000994,
+      "mem_mb": 32.25,
+      "mem_where": "GPU"
+    }
+  ]
+}

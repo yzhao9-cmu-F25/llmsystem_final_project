@@ -1,7 +1,7 @@
 {
   "meta": {
     "label": "v3-contig-a100",
-    "date": "2026-12-02T03:15:39",
+    "date": "2026-12-02T07:36:50",
     "gpu": "NVIDIA A100-SXM4-40GB",
     "git_commit": "unknown",
     "kernel_md5": "58177888d6e3e085ae9c54c519e76292",
@@ -11,110 +11,85 @@
     "causal": true,
     "dtype": "fp32",
     "flash_timing": "median of 5 after 2 warmup",
-    "baseline_timing": "median of 3 after 1 warmup"
+    "baseline_timing": "median of 3 after 1 warmup",
+    "runs": 3
   },
   "results": [
     {
       "length": 512,
       "mode": "flash",
       "status": "ok",
-      "fwd": 0.11608200000168267,
-      "bwd": 1.961710999999866,
+      "fwd": 0.11378199999967364,
+      "bwd": 1.9549219999994705,
       "mem_mb": 4.03125,
-      "mem_where": "GPU"
-    },
-    {
-      "length": 512,
-      "mode": "unfused",
-      "status": "ok",
-      "fwd": 97.03386500000022,
-      "bwd": 350.74521899999667,
-      "mem_mb": 147.75572681427002,
-      "mem_where": "host"
-    },
-    {
-      "length": 512,
-      "mode": "hw4_fused_softmax",
-      "status": "ok",
-      "fwd": 68.13187499999884,
-      "bwd": 233.6388710000037,
-      "mem_mb": 107.57784652709961,
-      "mem_where": "host"
+      "mem_where": "GPU",
+      "fwd_runs": [
+        0.11233200000049237,
+        0.11451199999612527,
+        0.11378199999967364
+      ],
+      "bwd_runs": [
+        1.9549219999994705,
+        1.9530410000001552,
+        1.957382000000507
+      ]
     },
     {
       "length": 1024,
       "mode": "flash",
       "status": "ok",
-      "fwd": 0.2230850000017881,
-      "bwd": 5.8058719999962705,
+      "fwd": 0.22349500000018452,
+      "bwd": 5.708933000001082,
       "mem_mb": 8.0625,
-      "mem_where": "GPU"
-    },
-    {
-      "length": 1024,
-      "mode": "unfused",
-      "status": "ok",
-      "fwd": 333.4856039999963,
-      "bwd": 1085.619287,
-      "mem_mb": 583.3840227127075,
-      "mem_where": "host"
-    },
-    {
-      "length": 1024,
-      "mode": "hw4_fused_softmax",
-      "status": "ok",
-      "fwd": 199.55972299999303,
-      "bwd": 617.3217949999952,
-      "mem_mb": 423.0793876647949,
-      "mem_where": "host"
+      "mem_where": "GPU",
+      "fwd_runs": [
+        0.22007499999787683,
+        0.2242039999984513,
+        0.22349500000018452
+      ],
+      "bwd_runs": [
+        5.65991099999863,
+        5.772932999995817,
+        5.708933000001082
+      ]
     },
     {
       "length": 2048,
       "mode": "flash",
       "status": "ok",
-      "fwd": 0.4978010000087352,
-      "bwd": 22.33705000000441,
+      "fwd": 0.4988410000024146,
+      "bwd": 22.550193000000718,
       "mem_mb": 16.125,
-      "mem_where": "GPU"
-    },
-    {
-      "length": 2048,
-      "mode": "unfused",
-      "status": "ok",
-      "fwd": 936.2492390000057,
-      "bwd": 3170.458346000004,
-      "mem_mb": 2318.634663581848,
-      "mem_where": "host"
-    },
-    {
-      "length": 2048,
-      "mode": "hw4_fused_softmax",
-      "status": "FAIL",
-      "error": "  what():  Sequence length greater than 512 is currently not supported"
+      "mem_where": "GPU",
+      "fwd_runs": [
+        0.4989609999981326,
+        0.4988410000024146,
+        0.49669999999935044
+      ],
+      "bwd_runs": [
+        22.597204000000204,
+        22.550193000000718,
+        22.378888999995183
+      ]
     },
     {
       "length": 4096,
       "mode": "flash",
       "status": "ok",
-      "fwd": 1.2647169999979724,
-      "bwd": 62.32524399999306,
+      "fwd": 1.255147000001955,
+      "bwd": 62.339033999997184,
       "mem_mb": 32.25,
-      "mem_where": "GPU"
-    },
-    {
-      "length": 4096,
-      "mode": "unfused",
-      "status": "ok",
-      "fwd": 3363.972018999988,
-      "bwd": 11023.399287999979,
-      "mem_mb": 9245.131962776184,
-      "mem_where": "host"
-    },
-    {
-      "length": 4096,
-      "mode": "hw4_fused_softmax",
-      "status": "FAIL",
-      "error": "  what():  Sequence length greater than 512 is currently not supported"
+      "mem_where": "GPU",
+      "fwd_runs": [
+        1.2578979999986473,
+        1.255147000001955,
+        1.2541870000006838
+      ],
+      "bwd_runs": [
+        62.339033999997184,
+        62.430068000004724,
+        61.9843770000017
+      ]
     }
   ]
 }
