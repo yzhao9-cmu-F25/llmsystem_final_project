@@ -32,8 +32,8 @@ Items marked *(stretch)* below are only done if the schedule has slack.
 - [x] `v2-4warp`: 4 warps per block for D=32. Backward: warps split the query rows, dK/dV partials
   reduced in shared memory. Forward: warps split the K/V tiles, online-softmax states merged at the end
 - [x] `v3-contig`: coalesced tile loads. Backward: Q/dO tile; forward: K/V tile
-- [ ] `v4`: reduce dQ `atomicAdd` inside the warp first (`__shfl_xor_sync`), then one atomic per warp.
-  Backward is still 3.2 G L2 atomic sectors at L=4096 and 49x slower than forward
+- [x] `v4-dq-reduce`: sum dQ over the warp with `__shfl_xor_sync`, then one `atomicAdd` per element.
+  Backward 4.4–6.6x faster than v3; L2 atomic sectors 3.22 G -> 12.7 M at L=4096
 - [ ] Check every step at D=64 as well (or document D=32-only optimizations) *(stretch)*
 - [ ] Max error vs fp64 per version (tests already pass for every version)
 
@@ -129,6 +129,7 @@ Raw data: `llmsys_hw4/results/<tag>-a100.json`, ncu: `llmsys_hw4/reports/<tag>-a
 | `v1-baseline` | 1 warp per block; each lane copies one K/V row | 1 warp per block; each lane copies one Q/dO row |
 | `v2-4warp` | 4 warps split the K/V tiles; online-softmax states merged | 4 warps split the query rows; dK/dV reduced in smem |
 | `v3-contig` | + coalesced K/V tile loads | + coalesced Q/dO tile loads |
+| `v4-dq-reduce` | unchanged | + dQ summed over the warp's 32 keys with `__shfl_xor_sync`, then one `atomicAdd` per element (lane d writes column d) |
 
 ### Forward (ms, change vs `v1-baseline`)
 
@@ -137,6 +138,7 @@ Raw data: `llmsys_hw4/results/<tag>-a100.json`, ncu: `llmsys_hw4/reports/<tag>-a
 | `v1-baseline` | c43c4fa3 | 0.266 | 0.565 | 1.606 | 3.681 |
 | `v2-4warp` | ab6ad18f | 0.210 (-21%) | 0.494 (-12%) | 1.391 (-13%) | 3.367 (-9%) |
 | `v3-contig` | 58177888 | 0.116 (-56%) | 0.223 (-60%) | 0.498 (-69%) | 1.265 (-66%) |
+| `v4-dq-reduce` | 63da5420 | 0.112 (-58%) | 0.221 (-61%) | 0.496 (-69%) | 1.578 (-57%) |
 
 ### Backward (ms, change vs `v1-baseline`)
 
@@ -145,31 +147,52 @@ Raw data: `llmsys_hw4/results/<tag>-a100.json`, ncu: `llmsys_hw4/reports/<tag>-a
 | `v1-baseline` | c43c4fa3 | 2.381 | 7.106 | 24.360 | 62.361 |
 | `v2-4warp` | ab6ad18f | 1.972 (-17%) | 5.972 (-16%) | 21.999 (-10%) | 62.905 (+1%) |
 | `v3-contig` | 58177888 | 1.962 (-18%) | 5.806 (-18%) | 22.337 (-8%) | 62.325 (-0%) |
+| `v4-dq-reduce` | 63da5420 | 0.651 (-73%) | 1.308 (-82%) | 3.375 (-86%) | 10.483 (-83%) |
 
 Peak GPU memory is the same for every version: 4.0 / 8.1 / 16.1 / 32.2 MB.
 
 ### Nsight Compute
 
-| kernel | metric | `v1-baseline` | `v2-4warp` | `v3-contig` |
-|---|---|---:|---:|---:|
-| forward | achieved occupancy, L=4096 | 9.3% | 22.3% | 21.2% |
-| | registers / thread | 168 | 95 | 95 |
-| | global load sectors / request | 32.0 | 31.9 | 4.8 |
-| | ncu time, L=4096 | 3.67 ms | 3.32 ms | 1.26 ms |
-| backward | achieved occupancy, L=1024 | 3.0% | 10.7% | 11.2% |
-| | registers / thread | 255 | 255 | 226 |
-| | global load sectors / request | 31.2 | 31.2 | 5.6 |
-| | L2 atomic-reduction sectors, L=4096 | 3.22 G | 3.22 G | 3.22 G |
-| | DRAM read, L=4096 | 21.5 MB | 21.5 MB | 21.3 MB |
+| kernel | metric | `v1-baseline` | `v2-4warp` | `v3-contig` | `v4-dq-reduce` |
+|---|---|---:|---:|---:|---:|
+| forward | achieved occupancy, L=4096 | 9.3% | 22.3% | 21.2% | (unchanged) |
+| | registers / thread | 168 | 95 | 95 | 95 |
+| | global load sectors / request | 32.0 | 31.9 | 4.8 | 4.8 |
+| | ncu time, L=4096 | 3.67 ms | 3.32 ms | 1.26 ms | (unchanged) |
+| backward | achieved occupancy, L=4096 | 9.9% | 12.2% | 12.5% | 17.4% |
+| | registers / thread | 255 | 255 | 226 | 168 |
+| | global load sectors / request | 31.2 | 31.2 | 5.6 | 5.6 |
+| | L2 atomic-reduction sectors, L=4096 | 3.22 G | 3.22 G | 3.22 G | **12.7 M** |
+| | issue active, L=4096 | — | — | 1.6% | **34.6%** |
+| | cycles per issued instruction, L=4096 | — | — | 121.8 | **8.0** |
+| | DRAM read, L=4096 | 21.5 MB | 21.5 MB | 21.3 MB | 21.3 MB |
+
+Backward warp stalls at L=4096 (cycles per issued instruction, by reason; `reports/<tag>-a100_L4096.csv`):
+
+| reason | `v3-contig` | `v4-dq-reduce` |
+|---|---:|---:|
+| long_scoreboard | 34.4 | 0.3 |
+| lg_throttle | 28.1 | 0.0 |
+| mio_throttle | 27.0 | 0.0 |
+| short_scoreboard | 22.1 | 4.7 |
+| barrier | 6.7 | 0.1 |
+| other | 3.5 | 2.9 |
 
 Notes:
 - The same technique has opposite effects on the two kernels. Coalesced loads make the forward 2.6x
-  faster (it was load-bound) and leave the backward unchanged: the backward is bound by the dQ
-  `atomicAdd` (3.2 G L2 atomic sectors, identical in every version), not by loads.
-- Every lane of a warp atomically adds into the same `dq[q_row][d]`; a warp-level sum before the
-  atomic cuts that traffic 32x (TODO `v4`).
-- Backward registers sit at the 255 cap (theoretical occupancy 12.5%); the multi-warp versions reach it.
+  faster (it was load-bound) and leave the backward unchanged, because the backward was bound by the
+  dQ `atomicAdd` (3.2 G L2 atomic sectors, identical in v1–v3).
+- In v1–v3 every lane of a warp atomically adds into the same `dq[q_row][d]`. v4 sums the 32 lanes
+  with `__shfl_xor_sync` first, then lane d writes column d: 254x fewer L2 atomic sectors, and the
+  backward is 4.4–6.6x faster than v3.
+- The atomics were behind almost every stall type, not only `lg_throttle`: with them gone,
+  `long_scoreboard` and `mio_throttle` also drop to ~0 (loads were queued behind the atomics in L2).
+- No register spills for D=32 in any version (`ptxas -v`); D=64 backward spills (596 B).
+- Backward is now 6–7x slower than forward (FlashAttention-2 reports ~2.5–3x); the rest comes from
+  one-thread-per-row tiles and FP32 without tensor cores.
 - L=2048 varies more between runs than the other lengths; repeat before quoting it.
+- `v4-dq-reduce` does not change the forward kernel; its forward times differ from v3 only by
+  run-to-run variance (e.g. 1.578 vs 1.265 ms at L=4096).
 
 ### Flash (`v3-contig`) vs MiniTorch attention
 
