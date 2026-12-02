@@ -19,9 +19,9 @@
 
 namespace flash {
 
-// Tile sizes. The launchers below assume ONE THREAD PER ROW of the tile:
-//   forward : blockDim.x = BLOCK_Q, thread r owns query row  q_start + r
-//   backward: blockDim.x = BLOCK_K, thread c owns key   row  k_start + c
+// Tile sizes and thread ownership:
+//   forward : lane r of every warp owns query row q_start + r; warps split the K/V tiles.
+//   backward: each warp covers BLOCK_K keys; warps split the query rows.
 // If you change the thread mapping inside a kernel, update the launch config
 // in launch_forward / launch_backward to match.
 // Note: We assume that BLOCK_Q is always equal to BLOCK_K
@@ -67,6 +67,11 @@ __device__ __forceinline__ void online_softmax_tile(
         m_blk = fmaxf(m_blk, s[i]);
     }
     float m_new = fmaxf(m, m_blk);
+    // Every key so far is masked: nothing to add. Without this, alpha = expf(-inf - -inf)
+    // is NaN. Tiles in key order never hit it (key 0 is always visible), but a warp that
+    // starts on a later tile (split-K forward) can see a fully masked tile first.
+    if (m_new == -INFINITY)
+        return;
     float alpha = expf(m - m_new);
     l = alpha * l;
     for (int d = 0; d < D; d++)
@@ -83,16 +88,23 @@ __device__ __forceinline__ void online_softmax_tile(
 
 // Forward
 // grid  = (ceil(T / BLOCK_Q), B * H)
-// block = (BLOCK_Q)
+// block = (Warps * BLOCK_Q)
 //   blockIdx.x -> query tile, q_start = blockIdx.x * BLOCK_Q
 //   blockIdx.y -> bh
+//   lane       -> query row q_start + lane (every warp holds the same 32 rows)
+//   warp       -> K/V tiles warp, warp + Warps, ... (split-K inside the block)
+//
+// Each warp runs the online softmax over its own tiles, so it ends with a partial
+// state (m_w, l_w, u_w) per row. The partial states are merged with the same
+// rescaling rule that joins consecutive tiles:
+//   m = max_w m_w,  l = sum_w l_w * e^(m_w - m),  u = sum_w u_w * e^(m_w - m)
 //
 // Writes out[bh, i, :] = softmax(scale * q_i K^T [+ causal mask]) V
 //        lse[bh, i]    = m_i + log(l_i)        (natural log, like the NumPy L)
 //
 // Must handle: T not a multiple of BLOCK_Q / BLOCK_K (partial last tiles),
 // causal and non-causal, T = 1.
-template <int D>
+template <int D, int Warps>
 __global__ void flash_attn_fwd_kernel(const float* __restrict__ q,
                                       const float* __restrict__ k,
                                       const float* __restrict__ v,
@@ -100,47 +112,87 @@ __global__ void flash_attn_fwd_kernel(const float* __restrict__ q,
                                       float* __restrict__ lse, int T,
                                       float scale, bool causal) {
     const int bh = blockIdx.y;
-    const int q_start = blockIdx.x * blockDim.x;
-    const int threadIndex = threadIdx.x;
-    const int row = q_start + threadIndex;
-    const size_t base = bh * T * D;
+    const int q_start = blockIdx.x * BLOCK_Q;
+    const int lane = threadIdx.x % BLOCK_Q;
+    const int warp = threadIdx.x / BLOCK_Q;
+    const int row = q_start + lane;
+    const size_t base = static_cast<size_t>(bh) * T * D;
 
     //  1. load this thread's q row (and init m = -inf, l = 0, u[D] = 0)
     const bool valid = row < T;
     float q_r[D];
     if (valid) {
         for (int d = 0; d < D; d++)
-            q_r[d] = q[base + row * D + d];
+            q_r[d] = q[base + static_cast<size_t>(row) * D + d];
     }
     float m = -INFINITY;
     float l = 0;
     float u[D] = {0};
 
-    __shared__ float K_blk[BLOCK_K][D];
-    __shared__ float V_blk[BLOCK_K][D];
-    //  2. for each K/V tile (stop early when causal):
+    // One K/V tile per warp. Only the owning warp reads its tile, so __syncwarp is
+    // enough and warps can run different numbers of tiles.
+    __shared__ float K_blk[Warps][BLOCK_K][D];
+    __shared__ float V_blk[Warps][BLOCK_K][D];
+    //  2. for each of this warp's K/V tiles (stop early when causal):
     const int k_end = causal ? min(T, q_start + BLOCK_Q) : T;
-    for (int start = 0; start < k_end; start += BLOCK_K) {
-        // cooperatively load K/V tile into __shared__, __syncthreads()
+    for (int start = warp * BLOCK_K; start < k_end; start += Warps * BLOCK_K) {
+        // v2-4warp: V1 load pattern, one key row per lane
+        const int k_row = start + lane;
         for (int j = 0; j < D; j++) {
-            int k_row = start + threadIndex;
-            K_blk[threadIndex][j] = (k_row < T ? k[base + k_row * D + j] : 0.f);
-            V_blk[threadIndex][j] = (k_row < T ? v[base + k_row * D + j] : 0.f);
+            K_blk[warp][lane][j] = (k_row < T ? k[base + static_cast<size_t>(k_row) * D + j] : 0.f);
+            V_blk[warp][lane][j] = (k_row < T ? v[base + static_cast<size_t>(k_row) * D + j] : 0.f);
         }
-        __syncthreads();
-        // scores -> mask -> online softmax update of (m, l, u)
+        __syncwarp();
         if (valid) {
-            online_softmax_tile<D>(q_r, K_blk, V_blk, start, row, T, scale,
+            online_softmax_tile<D>(q_r, K_blk[warp], V_blk[warp], start, row, T, scale,
                                    causal, m, l, u);
         }
-        // __syncthreads() before the next tile overwrites shared memory
-        __syncthreads();
+        // the next tile overwrites this warp's shared memory
+        __syncwarp();
     }
+
     //  3. write out = u / l and lse = m + logf(l)
-    if (valid) {
+    if constexpr (Warps == 1) {
+        if (valid) {
+            for (int d = 0; d < D; d++)
+                out[base + static_cast<size_t>(row) * D + d] = u[d] / l;
+            lse[static_cast<size_t>(bh) * T + row] = m + logf(l);
+        }
+    } else {
+        __shared__ float m_part[Warps][BLOCK_Q];
+        __shared__ float l_part[Warps][BLOCK_Q];
+        // K_blk has the shape [Warps][BLOCK_Q][D] the partial u needs; reuse it once
+        // every warp has finished reading its last tile.
+        float(*u_part)[BLOCK_Q][D] = K_blk;
+        __syncthreads();
+        m_part[warp][lane] = m;
+        l_part[warp][lane] = l;
         for (int d = 0; d < D; d++)
-            out[base + row * D + d] = u[d] / l;
-        lse[bh * T + row] = m + logf(l);
+            u_part[warp][lane][d] = u[d];
+        __syncthreads();
+
+        // A warp with no visible keys for a row has m_w = -inf, so its weight
+        // e^(m_w - m) is 0. Warp 0 always sees key 0, so m is finite for valid rows.
+        const int rows = min(BLOCK_Q, T - q_start);
+        for (int elem = threadIdx.x; elem < rows * D; elem += blockDim.x) {
+            const int r = elem / D;
+            const int d = elem % D;
+            float m_all = -INFINITY;
+#pragma unroll
+            for (int w = 0; w < Warps; w++)
+                m_all = fmaxf(m_all, m_part[w][r]);
+            float l_all = 0.f;
+            float u_all = 0.f;
+#pragma unroll
+            for (int w = 0; w < Warps; w++) {
+                const float c = expf(m_part[w][r] - m_all);
+                l_all += c * l_part[w][r];
+                u_all += c * u_part[w][r][d];
+            }
+            out[base + static_cast<size_t>(q_start + r) * D + d] = u_all / l_all;
+            if (d == 0)
+                lse[static_cast<size_t>(bh) * T + q_start + r] = m_all + logf(l_all);
+        }
     }
 }
 
@@ -168,14 +220,14 @@ __global__ void flash_attn_bwd_delta_kernel(const float* __restrict__ out,
 
 // Backward, step 2: dQ, dK, dV
 // grid  = (ceil(T / BLOCK_K), B * H)
-// block = (BLOCK_K)
+// block = (Warps * BLOCK_K)
 //   blockIdx.x -> K/V tile, k_start = blockIdx.x * BLOCK_K
 //   blockIdx.y -> bh
 //
 // dk, dv : each block owns its K/V rows exclusively -> plain stores.
 // dq     : many K/V blocks add into the same rows -> must use atomicAdd.
 //          The launcher zeroes dq before this kernel runs.
-template <int D>
+template <int D, int Warps>
 __global__ void flash_attn_bwd_kernel(
     const float* __restrict__ q, const float* __restrict__ k,
     const float* __restrict__ v, const float* __restrict__ dout,
@@ -184,7 +236,8 @@ __global__ void flash_attn_bwd_kernel(
     int T, float scale, bool causal) {
     const int bh = blockIdx.y;
     const int k_start = blockIdx.x * BLOCK_K;
-    const int lane = threadIdx.x;
+    const int lane = threadIdx.x % BLOCK_K;
+    const int warp = threadIdx.x / BLOCK_K;
     const int k_row = k_start + lane;
     const bool valid_key = k_row < T;
     const size_t row_base = static_cast<size_t>(bh) * T;
@@ -208,21 +261,25 @@ __global__ void flash_attn_bwd_kernel(
 
     // Earlier query tiles are fully masked for this K/V tile in causal mode.
     for (int q_start = causal ? k_start : 0; q_start < T; q_start += BLOCK_Q) {
-        const int load_row = q_start + lane;
-        if (load_row < T) {
-            const size_t global_row = row_base + load_row;
-            lse_blk[lane] = lse[global_row];
-            delta_blk[lane] = delta[global_row];
+        const int q_count = min(BLOCK_Q, T - q_start);
+        // v2-4warp: V1 load pattern (one thread copies one whole row), no contiguous loads.
+        // Only the first BLOCK_Q threads (warp 0) load; the other warps wait at the barrier.
+        const int r = threadIdx.x;
+        if (r < q_count) {
+            const size_t q_row = row_base + q_start + r;
+            lse_blk[r] = lse[q_row];
+            delta_blk[r] = delta[q_row];
+#pragma unroll
             for (int d = 0; d < D; ++d) {
-                Q_blk[lane][d] = q[global_row * D + d];
-                dO_blk[lane][d] = dout[global_row * D + d];
+                Q_blk[r][d] = q[q_row * D + d];
+                dO_blk[r][d] = dout[q_row * D + d];
             }
         }
+
         __syncthreads();
 
         if (valid_key) {
-            const int q_count = min(BLOCK_Q, T - q_start);
-            for (int i = 0; i < q_count; ++i) {
+            for (int i = warp; i < q_count; i += Warps) {
                 const int q_row = q_start + i;
                 if (causal && k_row > q_row)
                     continue;
@@ -250,11 +307,35 @@ __global__ void flash_attn_bwd_kernel(
         __syncthreads();
     }
 
-    if (valid_key) {
+    if constexpr (Warps == 1) {
+        if (valid_key) {
 #pragma unroll
-        for (int d = 0; d < D; ++d) {
-            dk[k_offset + d] = dk_acc[d];
-            dv[k_offset + d] = dv_acc[d];
+            for (int d = 0; d < D; ++d) {
+                dk[k_offset + d] = dk_acc[d];
+                dv[k_offset + d] = dv_acc[d];
+            }
+        }
+    } else {
+        __shared__ float partial[Warps][BLOCK_K][D];
+        // Reuse the same scratch space for the two gradient reductions.
+#pragma unroll
+        for (int pass = 0; pass < 2; ++pass) {
+#pragma unroll
+            for (int d = 0; d < D; ++d)
+                partial[warp][lane][d] = pass == 0 ? dk_acc[d] : dv_acc[d];
+            __syncthreads();
+
+            float* grad = pass == 0 ? dk : dv;
+            const int keys = min(BLOCK_K, T - k_start);
+            for (int elem = threadIdx.x; elem < keys * D; elem += blockDim.x) {
+                float sum = 0.f;
+#pragma unroll
+                for (int w = 0; w < Warps; ++w)
+                    sum += partial[w][elem / D][elem % D];
+                grad[(row_base + k_start) * D + elem] = sum;
+            }
+            if (pass == 0)
+                __syncthreads();
         }
     }
 }
@@ -265,8 +346,9 @@ static void launch_forward(const float* q, const float* k, const float* v,
                            float* out, float* lse, int BH, int T, float scale,
                            bool causal, cudaStream_t stream) {
     dim3 grid((T + BLOCK_Q - 1) / BLOCK_Q, BH);
-    flash_attn_fwd_kernel<D>
-        <<<grid, BLOCK_Q, 0, stream>>>(q, k, v, out, lse, T, scale, causal);
+    constexpr int warps = D == 32 ? 4 : 1;
+    flash_attn_fwd_kernel<D, warps>
+        <<<grid, warps * BLOCK_Q, 0, stream>>>(q, k, v, out, lse, T, scale, causal);
 }
 
 template <int D>
@@ -280,7 +362,8 @@ static void launch_backward(const float* q, const float* k, const float* v,
         <<<(rows + 255) / 256, 256, 0, stream>>>(out, dout, delta, rows);
 
     dim3 grid((T + BLOCK_K - 1) / BLOCK_K, BH);
-    flash_attn_bwd_kernel<D><<<grid, BLOCK_K, 0, stream>>>(
+    constexpr int warps = D == 32 ? 4 : 1;
+    flash_attn_bwd_kernel<D, warps><<<grid, warps * BLOCK_K, 0, stream>>>(
         q, k, v, dout, lse, delta, dq, dk, dv, T, scale, causal);
 }
 
