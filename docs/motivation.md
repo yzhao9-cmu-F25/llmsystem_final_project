@@ -14,7 +14,7 @@ B=1 H=8 D=32 (`llmsys_hw4/results/<tag>-a100.json`, `llmsys_hw4/reports/<tag>-a1
 | `v1-baseline` | tiled attention + online softmax, one warp per block | — | — |
 | `v2-4warp` | 4 warps per block in both kernels | achieved occupancy 3% (L=1024) | occupancy 11–22%; fwd −9…−21%, bwd −10…−17% (L ≤ 2048) |
 | `v3-contig` | coalesced tile loads in both kernels | 31–32 global-load sectors per request | 4.8–5.6 sectors per request; fwd −56…−69% vs v1, bwd unchanged |
-| `v4` (planned) | warp-level dQ reduction before `atomicAdd` | 3.2 G L2 atomic-reduction sectors at L=4096, identical in v1–v3 | expected 32x fewer atomics |
+| `v4-dq-reduce` | warp-level dQ reduction before `atomicAdd` | 3.2 G L2 atomic-reduction sectors at L=4096, identical in v1–v3 | 12.7 M sectors (254x fewer); issue active 1.6% → 34.6%; bwd 3.0–6.7x faster than v3 |
 
 ## Algorithm: IO-aware attention
 
@@ -85,7 +85,7 @@ bottleneck.
 - NVIDIA, *Nsight Compute Profiling Guide*, "Memory Workload Analysis" (sectors per request as the
   coalescing indicator).
 
-## v4 (planned): warp-level dQ reduction
+## v4-dq-reduce: warp-level dQ reduction
 
 **Motivation.** The backward runs one block per K/V tile, so many blocks contribute to the same dQ
 rows and must use `atomicAdd`. Inside a block, the 32 lanes of a warp (one key each) all add into the
@@ -98,6 +98,11 @@ single `atomicAdd` per (row, d). Same result up to floating-point summation orde
 
 **Expected result.** L2 atomic sectors drop ~32x; the backward gain should be largest at long L.
 
+**Result.** L2 atomic-reduction sectors 3.22 G → 12.7 M at L=4096 (254x, more than 32x because the
+queued atomics also stalled the loads behind them). Issue active 1.6% → 34.6%, cycles per issued
+instruction 121.8 → 8.0, and `long_scoreboard`, `lg_throttle`, `mio_throttle` stalls all drop to ~0.
+Backward 62.3 → 10.4 ms at L=4096 (3.0–6.7x faster than v3 across L). Forward unchanged.
+
 **References.**
 - T. Dao, *FlashAttention-2*, backward pass: dQ is accumulated across thread blocks with atomic adds.
 - NVIDIA Developer Blog, *Using CUDA Warp-Level Primitives* (2018).
@@ -105,7 +110,7 @@ single `atomicAdd` per (row, d). Same result up to floating-point summation orde
 
 ## What is not attributable to the kernel
 
-End-to-end speedups against MiniTorch (135–145x vs HW4 fused, 180–235x vs unfused) mostly come from
+End-to-end speedups against MiniTorch (427–1,086x vs HW4 fused, 806–3,257x vs unfused, v4) mostly come from
 running attention as one kernel instead of many MiniTorch ops that each copy data host↔GPU. The kernel
-tuning from v1 to v3 adds about 1.25x on top. MiniTorch timings vary up to ~2.6x between runs on
+tuning from v1 to v4 adds about 5x on top. MiniTorch timings vary up to ~2.6x between runs on
 different containers; memory numbers are stable.

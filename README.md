@@ -24,7 +24,7 @@ Items marked *(stretch)* below are only done if the schedule has slack.
 - [x] `--flash-only`, `--label`, `--out results/<tag>.json` (records GPU, date, `kernel_md5`, settings)
 - [x] Modal A100 runner (`modal_app.py`) and ncu script (`project/ncu_profile.sh`)
 - [x] A100 sweep + ncu for every tagged version (`results/<tag>-a100.json`, `reports/<tag>-a100_L*.csv`)
-- [ ] Repeat each A100 sweep 3x and report the median (single runs, L=2048 is noisy)
+- [x] Repeat each A100 sweep 3x and report the median (`project/median_results.py`)
 - [ ] Label the HW4 fused-softmax L > 1024 abort as `UNSUP` instead of `FAIL`
 - [ ] Run `--lengths 8192` to record the MiniTorch OOM point *(stretch)*
 
@@ -119,8 +119,8 @@ in that cell instead of aborting the sweep.
 
 ## Results (A100)
 
-NVIDIA A100-SXM4-40GB (Modal) | B=1 H=8 D=32 | causal FP32 | one sweep per version.
-Raw data: `llmsys_hw4/results/<tag>-a100.json`, ncu: `llmsys_hw4/reports/<tag>-a100_L*.csv`.
+NVIDIA A100-SXM4-40GB (Modal) | B=1 H=8 D=32 | causal FP32 | median of 3 sweeps per version (each cell: median of 5 after 2 warmup).
+Raw data: `llmsys_hw4/results/<tag>-a100.json` (median, with per-run values), `<tag>-a100-r{1,2,3}.json` (single sweeps), ncu: `llmsys_hw4/reports/<tag>-a100_L*.csv`.
 
 ### Kernel versions
 
@@ -135,19 +135,23 @@ Raw data: `llmsys_hw4/results/<tag>-a100.json`, ncu: `llmsys_hw4/reports/<tag>-a
 
 | version | kernel_md5 | L=512 | L=1024 | L=2048 | L=4096 |
 |---|---|---:|---:|---:|---:|
-| `v1-baseline` | c43c4fa3 | 0.266 | 0.565 | 1.606 | 3.681 |
-| `v2-4warp` | ab6ad18f | 0.210 (-21%) | 0.494 (-12%) | 1.391 (-13%) | 3.367 (-9%) |
-| `v3-contig` | 58177888 | 0.116 (-56%) | 0.223 (-60%) | 0.498 (-69%) | 1.265 (-66%) |
-| `v4-dq-reduce` | 63da5420 | 0.112 (-58%) | 0.221 (-61%) | 0.496 (-69%) | 1.578 (-57%) |
+| `v1-baseline` | c43c4fa3 | 0.266 | 0.564 | 1.596 | 3.672 |
+| `v2-4warp` | ab6ad18f | 0.208 (-22%) | 0.492 (-13%) | 1.299 (-19%) | 3.350 (-9%) |
+| `v3-contig` | 58177888 | 0.114 (-57%) | 0.223 (-60%) | 0.499 (-69%) | 1.255 (-66%) |
+| `v4-dq-reduce` | 63da5420 | 0.115 (-57%) | 0.225 (-60%) | 0.493 (-69%) | 1.602 (-56%)* |
+
+\* The forward kernel is unchanged in v4 (ncu: same instruction count, 1.23 vs 1.27 ms for v3). The
+benchmark alternates fwd and bwd, and the forward timed right after the much busier v4 backward reads
+slower at L=4096 in all 3 runs (spread 0.5%).
 
 ### Backward (ms, change vs `v1-baseline`)
 
 | version | kernel_md5 | L=512 | L=1024 | L=2048 | L=4096 |
 |---|---|---:|---:|---:|---:|
-| `v1-baseline` | c43c4fa3 | 2.381 | 7.106 | 24.360 | 62.361 |
-| `v2-4warp` | ab6ad18f | 1.972 (-17%) | 5.972 (-16%) | 21.999 (-10%) | 62.905 (+1%) |
-| `v3-contig` | 58177888 | 1.962 (-18%) | 5.806 (-18%) | 22.337 (-8%) | 62.325 (-0%) |
-| `v4-dq-reduce` | 63da5420 | 0.651 (-73%) | 1.308 (-82%) | 3.375 (-86%) | 10.483 (-83%) |
+| `v1-baseline` | c43c4fa3 | 2.396 | 7.064 | 24.132 | 61.757 |
+| `v2-4warp` | ab6ad18f | 1.940 (-19%) | 6.060 (-14%) | 22.156 (-8%) | 62.378 (+1%) |
+| `v3-contig` | 58177888 | 1.955 (-18%) | 5.709 (-19%) | 22.550 (-7%) | 62.339 (+1%) |
+| `v4-dq-reduce` | 63da5420 | 0.653 (-73%) | 1.297 (-82%) | 3.375 (-86%) | 10.423 (-83%) |
 
 Peak GPU memory is the same for every version: 4.0 / 8.1 / 16.1 / 32.2 MB.
 
@@ -184,35 +188,33 @@ Notes:
   dQ `atomicAdd` (3.2 G L2 atomic sectors, identical in v1–v3).
 - In v1–v3 every lane of a warp atomically adds into the same `dq[q_row][d]`. v4 sums the 32 lanes
   with `__shfl_xor_sync` first, then lane d writes column d: 254x fewer L2 atomic sectors, and the
-  backward is 4.4–6.6x faster than v3.
+  backward is 3.0–6.7x faster than v3.
 - The atomics were behind almost every stall type, not only `lg_throttle`: with them gone,
   `long_scoreboard` and `mio_throttle` also drop to ~0 (loads were queued behind the atomics in L2).
 - No register spills for D=32 in any version (`ptxas -v`); D=64 backward spills (596 B).
 - Backward is now 6–7x slower than forward (FlashAttention-2 reports ~2.5–3x); the rest comes from
   one-thread-per-row tiles and FP32 without tensor cores.
-- L=2048 varies more between runs than the other lengths; repeat before quoting it.
-- `v4-dq-reduce` does not change the forward kernel; its forward times differ from v3 only by
-  run-to-run variance (e.g. 1.578 vs 1.265 ms at L=4096).
+- Single sweeps at L=2048 vary up to ~20% (v1, v2); the other cells stay within ~3% across the 3 runs.
 
-### Flash (`v3-contig`) vs MiniTorch attention
+### Flash (`v4-dq-reduce`) vs MiniTorch attention
 
-Same run as `results/v3-contig-a100.json`. MiniTorch numbers depend on the host CPU and PCIe of the
-container (another A100 run measured unfused bwd at L=4096 as 28.8 s instead of 11.0 s), so treat the
-speedups as order of magnitude. Memory numbers are stable.
+Same container as the v4 flash numbers (`results/v4-dq-reduce-a100.json`, median of 3 sweeps).
+MiniTorch numbers depend on the host CPU and PCIe of the container (up to ~2.6x between containers),
+so treat the speedups as order of magnitude. Memory numbers are stable.
 
 | L | flash fwd+bwd (ms) | HW4 fused fwd+bwd (ms) | unfused fwd+bwd (ms) | vs HW4 fused | vs unfused | peak memory: flash (GPU) / fused / unfused (host) |
 |---:|---:|---:|---:|---:|---:|---|
-| 512 | 2.078 | 301.8 | 447.8 | 145x | 216x | 4.0 / 107.6 / 147.8 MB |
-| 1024 | 6.029 | 816.9 | 1,419.1 | 135x | 235x | 8.1 / 423.1 / 583.4 MB |
-| 2048 | 22.835 | not supported | 4,106.7 | - | 180x | 16.1 / - / 2318.6 MB |
-| 4096 | 63.590 | not supported | 14,387.4 | - | 226x | 32.2 / - / 9245.1 MB |
+| 512 | 0.768 | 327.7 | 619.1 | 427x | 806x | 4.0 / 107.6 / 147.8 MB |
+| 1024 | 1.522 | 1,652.8 | 2,911.4 | 1,086x | 1,913x | 8.1 / 423.1 / 583.4 MB |
+| 2048 | 3.868 | not supported | 9,948.8 | - | 2,572x | 16.1 / - / 2318.6 MB |
+| 4096 | 12.024 | not supported | 39,169.0 | - | 3,257x | 32.2 / - / 9245.1 MB |
 
 - HW4 fused softmax stops at L=1024: the kernel keeps one row on chip (`src/softmax_kernel.cu:263`)
   and throws above that (its message says 512, the real limit is 1024).
 - Flash memory grows linearly with L; MiniTorch grows quadratically because it materializes
   B·H·L·L score tensors (on the host, copied to the GPU per op).
 - Most of the end-to-end speedup comes from running attention as one kernel instead of many
-  MiniTorch ops with a host↔GPU copy each; the kernel tuning (v1 → v3) adds about 1.25x on top.
+  MiniTorch ops with a host↔GPU copy each; the kernel tuning (v1 → v4) adds about 5x on top.
 
 ## Appendix: V100 (earlier runs)
 
