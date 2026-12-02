@@ -136,11 +136,13 @@ __global__ void flash_attn_fwd_kernel(const float* __restrict__ q,
     //  2. for each of this warp's K/V tiles (stop early when causal):
     const int k_end = causal ? min(T, q_start + BLOCK_Q) : T;
     for (int start = warp * BLOCK_K; start < k_end; start += Warps * BLOCK_K) {
-        // v2-4warp: V1 load pattern, one key row per lane
-        const int k_row = start + lane;
-        for (int j = 0; j < D; j++) {
-            K_blk[warp][lane][j] = (k_row < T ? k[base + static_cast<size_t>(k_row) * D + j] : 0.f);
-            V_blk[warp][lane][j] = (k_row < T ? v[base + static_cast<size_t>(k_row) * D + j] : 0.f);
+        // v5-fwd-contig: the K/V tile is one contiguous chunk of BLOCK_K * D floats;
+        // neighbouring lanes read neighbouring addresses (coalesced).
+        const size_t tile = base + static_cast<size_t>(start) * D;
+        for (int elem = lane; elem < BLOCK_K * D; elem += BLOCK_Q) {
+            const bool in_range = start + elem / D < T;
+            K_blk[warp][elem / D][elem % D] = in_range ? k[tile + elem] : 0.f;
+            V_blk[warp][elem / D][elem % D] = in_range ? v[tile + elem] : 0.f;
         }
         __syncwarp();
         if (valid) {
@@ -262,18 +264,18 @@ __global__ void flash_attn_bwd_kernel(
     // Earlier query tiles are fully masked for this K/V tile in causal mode.
     for (int q_start = causal ? k_start : 0; q_start < T; q_start += BLOCK_Q) {
         const int q_count = min(BLOCK_Q, T - q_start);
-        // v2-4warp: V1 load pattern (one thread copies one whole row), no contiguous loads.
-        // Only the first BLOCK_Q threads (warp 0) load; the other warps wait at the barrier.
-        const int r = threadIdx.x;
-        if (r < q_count) {
-            const size_t q_row = row_base + q_start + r;
-            lse_blk[r] = lse[q_row];
-            delta_blk[r] = delta[q_row];
-#pragma unroll
-            for (int d = 0; d < D; ++d) {
-                Q_blk[r][d] = q[q_row * D + d];
-                dO_blk[r][d] = dout[q_row * D + d];
-            }
+        // v3-contig: the Q / dO tile is one contiguous chunk of q_count * D floats, so
+        // all threads stride through it together: neighbouring threads read neighbouring
+        // addresses (coalesced), and every warp helps instead of only warp 0.
+        const size_t tile_row = row_base + q_start;
+        if (threadIdx.x < q_count) {
+            lse_blk[threadIdx.x] = lse[tile_row + threadIdx.x];
+            delta_blk[threadIdx.x] = delta[tile_row + threadIdx.x];
+        }
+        for (int elem = threadIdx.x; elem < q_count * D; elem += blockDim.x) {
+            const size_t pos = tile_row * D + elem;
+            Q_blk[elem / D][elem % D] = q[pos];
+            dO_blk[elem / D][elem % D] = dout[pos];
         }
 
         __syncthreads();
