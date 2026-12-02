@@ -234,6 +234,8 @@ def parse_args():
                         help='dropout on attention probabilities (always off with flash attention)')
     parser.add_argument('--samples-per-epoch', type=int, default=20000)
     parser.add_argument('--n-epochs', type=int, default=1)
+    parser.add_argument('--model-max-length', type=int, default=40)
+    parser.add_argument('--batch-size', type=int, default=128)
     parser.add_argument('--log', help='write per-step loss / tokens per sec / timings as JSON lines')
     return parser.parse_args()
 
@@ -248,7 +250,9 @@ def main(dataset_name='bbaaaa/iwslt14-de-en-preprocess',
          n_embd=256,
          seed=11111):
     args = parse_args()
-             
+    model_max_length = args.model_max_length
+    batch_size = args.batch_size
+
     np.random.seed(seed)
     random.seed(seed)
 
