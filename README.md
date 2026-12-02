@@ -1,5 +1,22 @@
 # llmsystem_final_project
 
+## Schedule
+
+Deadlines: **poster Fri 2026-12-04**, **report Mon 2026-12-07**.
+Rule: anything not done by Wed night is cut from the poster; the report can only use results we already have.
+
+| day | goal | TODO items |
+|---|---|---|
+| Mon 11/30 | close out the ablation chain, start integration | `v3-contig` (code done, measurement blocked: instance offline) |
+| Tue 12/01 | end-to-end works in MiniTorch | measure `v3-contig`; MHA integration test + short training run |
+| Wed 12/02 | last kernel step + all numbers frozen | dQ atomic reduction (time-boxed); ncu per version; launch full epoch |
+| Thu 12/03 | poster | plot script from `results/*.json`; poster layout and text |
+| Fri 12/04 | **poster due** | final pass |
+| Sat–Sun | report | methods, results, analysis (reuse poster figures) |
+| Mon 12/07 | **report due** | final pass |
+
+Items marked *(stretch)* below are only done if the schedule has slack.
+
 ## TODO
 
 ### 1. Experiment infrastructure
@@ -8,31 +25,38 @@
 - [x] Tag the V1 kernel as `v1-baseline`
 - [x] Save the full V1 sweep (incl. MiniTorch baselines) as `results/v1-baseline.json`
 - [ ] Label the HW4 fused-softmax L > 1024 abort as `UNSUP` instead of `FAIL`
-- [ ] Run `--lengths 8192` to record the MiniTorch OOM point
+- [ ] Run `--lengths 8192` to record the MiniTorch OOM point *(stretch)*
 
 ### 2. Isolated kernel optimizations (one commit + tag + `--flash-only` sweep each)
-- [ ] `v2-4warp`: D=32 four-warp query split only, without contiguous Q/dO loads
+- [x] `v2-4warp`: D=32 four-warp query split only, without contiguous Q/dO loads
+  (bwd vs v1: -11% @512, -20% @1024, -7% @2048, -9% @4096; gain shrinks at large L, likely dQ atomics)
 - [ ] `v3-contig`: add contiguous Q/dO loads on top, keep only if it helps
 - [ ] Reduce dQ `atomicAdd` contention (bwd/fwd is ~15x at L=4096, target ~2.5–3x)
-- [ ] Check every step at D=64 as well (or document D=32-only optimizations)
+- [ ] Check every step at D=64 as well (or document D=32-only optimizations) *(stretch)*
 - [ ] For each version keep: fwd/bwd ms per L, peak GPU memory, 85 tests pass, max error vs fp64
 
 ### 3. Profiling (explains *why* each step is faster)
 - [ ] ncu per version: DRAM bytes read/write, achieved occupancy, registers/thread, smem/block, atomic throughput
-- [ ] Roofline plot on V100 with every version marked
+- [ ] Roofline plot on V100 with every version marked *(stretch)*
 
 ### 4. Baselines and comparisons
-- [ ] FA1-style forward (KV-outer loop, rescale O in HBM) as an ablation against our FA2-style partitioning
-- [ ] PyTorch SDPA on V100 (memory-efficient backend; official FlashAttention-2 needs sm80+)
+- [ ] FA1-style forward (KV-outer loop, rescale O in HBM) as an ablation against our FA2-style partitioning *(stretch)*
+- ~~PyTorch SDPA comparison~~ (dropped: the project compares against MiniTorch / HW4 only)
 
 ### 5. End-to-end integration (MiniTorch MHA, machine translation)
-- [ ] Key padding mask support in the kernel (decoder needs it, causal-only today)
-- [ ] Decide attention dropout handling (set to 0 for all compared runs, or in-kernel RNG)
-- [ ] Short training run (a few hundred steps): loss curve matches the HW4 implementation
-- [ ] Final full epoch with the final kernel: tokens/s, peak memory, BLEU vs HW4 fused
-- [ ] Extra run with larger `model_max_length` (e.g. 256/512), since L=40 hides the memory benefit
+- ~~Key padding mask in the kernel~~ (not needed: HW4 MHA passes an all-zero pad mask, causal mask only)
+- [x] Attention dropout: off (`--attn-dropout false`) for every compared run; FFN / residual dropout kept.
+  In-kernel dropout (Philox RNG replayed in backward) is future work
+- [x] `minitorch/flash_attention_fn.py`: autograd `Function` around the kernel; MHA / TransformerLayer /
+  DecoderLM take `use_flash_attention`; training script takes `--use-flash-attention`, `--attn-dropout`,
+  `--samples-per-epoch`, `--n-epochs`, `--log`
+- [ ] `tests/test_flash_mha.py` passes on the GPU (flash MHA == unfused MHA, output and all gradients)
+- [ ] Short training run (a few hundred steps): loss curve matches HW4 fused with the same seed
+- [ ] Final full epoch with the final kernel: tokens/s, loss vs HW4 fused
+- [ ] Extra run with larger `model_max_length` (e.g. 256/512), since L=40 hides the memory benefit *(stretch)*
 
 ### 6. Poster
+- [x] Kernel illustrations for v1 / v2 / v3 (`poster/figures/kernel_v*.svg`, `poster/make_kernel_figures.py`)
 - [ ] Figures generated from `results/*.json`: time vs L, memory vs L (log-log), per-optimization ablation bars
 - [ ] Note what drives each speedup (framework/PCIe overhead vs IO-awareness vs kernel tuning)
 
@@ -137,4 +161,29 @@ Notes:
   supports rows up to 1024 (`src/softmax_kernel.cu:263`) and throws, which aborts the process (exit -6).
 - Flash memory grows linearly with L (4 → 8 → 16 → 32 MB); the MiniTorch baselines grow
   quadratically (~4x per doubling) because they materialize B·H·L·L score tensors.
+
+### Kernel optimization progress (Flash only)
+
+Tesla V100-PCIE-32GB | B=1 H=8 D=32 | causal FP32 | median of 5 after 2 warmup.
+Raw data: `llmsys_hw4/results/<tag>.json`. Delta is relative to `v1-baseline`.
+
+Backward (ms)
+| version       | kernel_md5 |  L=512 | L=1024 | L=2048 | L=4096 |
+|---------------|-----------:|-------:|-------:|-------:|-------:|
+| `v1-baseline` |   c43c4fa3 |  2.263 |  6.400 | 21.122 | 70.935 |
+| `v2-4warp`    |   8440da66 |  2.010 |  5.147 | 19.543 | 64.855 |
+| delta v2      |            | -11.2% | -19.6% |  -7.5% |  -8.6% |
+
+Forward (ms)
+| version       |  L=512 | L=1024 | L=2048 | L=4096 |
+|---------------|-------:|-------:|-------:|-------:|
+| `v1-baseline` |  0.268 |  0.613 |  1.652 |  4.751 |
+| `v2-4warp`    |  0.267 |  0.610 |  1.602 |  4.672 |
+
+Peak GPU memory is unchanged across versions: 4.0 / 8.1 / 16.1 / 32.2 MB.
+
+Notes:
+- `v2-4warp` only touches the backward kernel (forward differences are run-to-run noise, < 3%).
+- The backward gain shrinks at large L (−20% at 1024 → −9% at 4096): more K/V blocks
+  `atomicAdd` into the same dQ rows as L grows, which the extra warps do not help with.
 
