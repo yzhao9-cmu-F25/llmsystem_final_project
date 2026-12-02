@@ -19,3 +19,7 @@ reports/*_ncu_run.json
 
 .python-version
 references/.DS_Store
+references/flash_attention_numpy/backward_tutorial.md
+references/flash_attention_numpy/forward_tutorial.md
+
+**/*.ncu-rep
