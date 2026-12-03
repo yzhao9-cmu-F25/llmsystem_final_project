@@ -53,9 +53,9 @@ Items marked *(stretch)* below are only done if the schedule has slack.
   DecoderLM take `use_flash_attention`; training script takes `--use-flash-attention`, `--attn-dropout`,
   `--samples-per-epoch`, `--n-epochs`, `--log`
 - [x] `tests/test_flash_mha.py` passes on A100 (flash MHA == unfused MHA, output and all gradients)
-- [ ] Short training run (a few hundred steps): loss curve matches HW4 fused with the same seed
-- [ ] Final full epoch with the final kernel: tokens/s, loss vs HW4 fused
-- [ ] Extra run with larger `model_max_length` (e.g. 256/512), since L=40 hides the memory benefit *(stretch)*
+- [x] Full epoch with the final kernel (v4): tokens/s, loss vs HW4 fused, same seed and container
+- [x] Extra run with `--model-max-length 512 --batch-size 16` (30 steps)
+- [ ] Host peak memory (RSS) in training; nvidia-smi is not a fair memory metric here *(optional)*
 
 ### 6. Poster
 - [x] Kernel illustrations (`poster/figures/kernel_v*.svg`, `poster/make_kernel_figures.py`)
@@ -215,6 +215,30 @@ so treat the speedups as order of magnitude. Memory numbers are stable.
   B·H·L·L score tensors (on the host, copied to the GPU per op).
 - Most of the end-to-end speedup comes from running attention as one kernel instead of many
   MiniTorch ops with a host↔GPU copy each; the kernel tuning (v1 → v4) adds about 5x on top.
+
+### End-to-end MiniTorch training (`v4-dq-reduce`)
+
+IWSLT14 de-en machine translation, 4-layer pre-LN decoder (n_embd 256, 8 heads), Adam lr 0.02, seed
+11111, attention dropout off in both runs. Both configurations of a setting ran back to back in one
+A100 container. Logs: `llmsys_hw4/results/train/{epoch,long512}-{hw4fused,flash-v4}.jsonl` (per step:
+loss, tokens/s, fwd/bwd/opt seconds); chart: `poster/figures/training.pdf`.
+
+| setting | steps | HW4 fused tokens/s | flash tokens/s | speedup | wall time (fused / flash) | loss, last steps (fused / flash) |
+|---|---:|---:|---:|---:|---|---|
+| L=40, batch 128, full epoch | 157 | 411 | 437 | +6% | 1945 / 1802 s | 5.463 / 5.460 (last 10) |
+| L=512, batch 16 | 30 | 171 | 241 | +41% | 1483 / 1033 s | 7.136 / 7.171 (last 5) |
+
+Tokens/s is the median over steps after the first 3.
+
+- Same seed, same first loss (9.362 / 9.403); the curves stay together, so flash does not change
+  training behavior.
+- The gain grows with L because attention becomes a larger share of the step. Most of each step is
+  still MiniTorch's other ops with host↔GPU copies.
+- nvidia-smi shows *higher* GPU memory for flash (1627 vs 1003 MiB at L=40, 2189 vs 1364 MiB at
+  L=512). MiniTorch keeps tensors on the host, so the HW4 path's L×L scores never stay on the GPU,
+  while the flash Function keeps q/k/v/out/lse on the GPU until backward (~160 MB at L=512; the rest
+  of the gap is unexplained, probably allocator caching). Do not quote training GPU memory as a win;
+  the memory claim rests on the attention benchmark above.
 
 ## Appendix: V100 (earlier runs)
 

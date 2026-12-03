@@ -13,6 +13,7 @@ validated categorical order (blue, orange, aqua, yellow) with gray for "other".
 import argparse
 import csv
 import json
+from statistics import median
 import pathlib
 
 import matplotlib
@@ -81,7 +82,7 @@ def bars(ax, labels, values, colors, fmt, note=None):
 def ablation(out):
     """Forward and backward time per version at L=4096 (separate panels, separate scales)."""
     R = {v: results(v) for v in VERSIONS}
-    fig, (af, ab) = plt.subplots(1, 2, figsize=_fs(9.4, 4.8), gridspec_kw={"width_ratios": [3, 4]})
+    fig, (af, ab) = plt.subplots(1, 2, figsize=_fs(9.4, 4.6), gridspec_kw={"width_ratios": [3, 4]})
     fwd_v = VERSIONS[:3]  # v4 does not touch the forward kernel
     fwd = [R[v][("flash", 4096)]["fwd"] for v in fwd_v]
     bars(af, [SHORT[v].split("\n")[0] for v in fwd_v], fwd, [RAMP[v] for v in fwd_v], lambda x: f"{x:.2f}",
@@ -139,7 +140,7 @@ def speed(out):
     series = {"unfused": [tot(base[("unfused", L)]) for L in LENGTHS],
               "hw4_fused_softmax": [tot(base[("hw4_fused_softmax", L)]) for L in LENGTHS],
               "flash": [tot(flash[("flash", L)]) for L in LENGTHS]}
-    fig, ax = plt.subplots(figsize=_fs(9.4, 5.4))
+    fig, ax = plt.subplots(figsize=_fs(9.4, 5.0))
     line_chart(ax, series, unsupported_at=2048)
     ax.set_title("fwd + bwd time vs L (ms, log)")
     ratio = series["unfused"][-1] / series["flash"][-1]
@@ -157,7 +158,7 @@ STALLS = [("long_scoreboard", "wait memory", "#257de0"),
 
 
 def ncu(out):
-    fig, (aa, ast) = plt.subplots(1, 2, figsize=_fs(9.4, 5.6), gridspec_kw={"width_ratios": [4, 3]})
+    fig, (aa, ast) = plt.subplots(1, 2, figsize=_fs(9.4, 5.0), gridspec_kw={"width_ratios": [4, 3]})
     atom = [ncu_backward(v)["lts__t_sectors_op_red.sum"] for v in VERSIONS]
     aa.bar(range(4), atom, width=0.68, color=[RAMP[v] for v in VERSIONS], edgecolor="white", linewidth=2)
     aa.set_yscale("log")
@@ -222,12 +223,42 @@ def headline(out):
     (out / "headline.tex").write_text("\n".join(lines) + "\n")
 
 
+TRAIN = [("epoch", "L=40\nfull epoch"), ("long512", "L=512\n30 steps")]
+
+
+def train_log(run, impl):
+    rows = [json.loads(line) for line in open(RES / "train" / f"{run}-{impl}.jsonl")]
+    return rows[3:]  # skip warm-up steps (first CUDA calls, tokenizer)
+
+
+def training(out):
+    """End-to-end MiniTorch MT training: median tokens/s, HW4 fused vs flash (same container per setting)."""
+    fig, ax = plt.subplots(figsize=_fs(9.4, 4.3))
+    width = 0.36
+    for g, (run, label) in enumerate(TRAIN):
+        tps = {impl: median(r["tokens_per_sec"] for r in train_log(run, impl)) for impl in ("hw4fused", "flash-v4")}
+        for k, (impl, mode) in enumerate((("hw4fused", "hw4_fused_softmax"), ("flash-v4", "flash"))):
+            x = g + (k - 0.5) * width
+            ax.bar(x, tps[impl], width=width, color=IMPL[mode], edgecolor="white", linewidth=2,
+                   label=IMPL_NAME[mode] if g == 0 else None)
+            note = f"\n+{(tps['flash-v4'] / tps['hw4fused'] - 1) * 100:.0f}%" if impl == "flash-v4" else ""
+            ax.text(x, tps[impl] + 8, f"{tps[impl]:.0f}{note}", ha="center", va="bottom", fontsize=15, color=TEXT)
+    ax.set_xticks(range(len(TRAIN)), [label for _, label in TRAIN])
+    ax.set_ylim(0, 720)
+    ax.set_title("Training throughput (tokens/s)")
+    ax.grid(axis="x", visible=False)
+    ax.tick_params(axis="x", length=0)
+    ax.legend(loc="upper right", ncol=1, fontsize=14)
+    fig.tight_layout()
+    fig.savefig(out / "training.pdf", bbox_inches="tight")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(pathlib.Path(__file__).parent / "figures"))
     out = pathlib.Path(parser.parse_args().out)
     out.mkdir(parents=True, exist_ok=True)
-    for make in (ablation, memory, speed, ncu, headline):
+    for make in (ablation, memory, speed, ncu, training, headline):
         make(out)
         print(f"wrote {make.__name__}")
 
