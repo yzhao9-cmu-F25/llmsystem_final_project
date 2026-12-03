@@ -98,8 +98,9 @@ single `atomicAdd` per (row, d). Same result up to floating-point summation orde
 
 **Expected result.** L2 atomic sectors drop ~32x; the backward gain should be largest at long L.
 
-**Result.** L2 atomic-reduction sectors 3.22 G → 12.7 M at L=4096 (254x, more than 32x because the
-queued atomics also stalled the loads behind them). Issue active 1.6% → 34.6%, cycles per issued
+**Result.** L2 atomic-reduction sectors 3.22 G → 12.7 M at L=4096 (254x: per query row, v3 issues 32 lanes ×
+32 columns = 1,024 single-address atomics, while v4 issues one instruction whose 32 lanes write 32
+consecutive floats = 4 sectors; 1,024 / 4 = 256). Issue active 1.6% → 34.6%, cycles per issued
 instruction 121.8 → 8.0, and `long_scoreboard`, `lg_throttle`, `mio_throttle` stalls all drop to ~0.
 Backward 62.3 → 10.4 ms at L=4096 (3.0–6.7x faster than v3 across L). Forward unchanged.
 
