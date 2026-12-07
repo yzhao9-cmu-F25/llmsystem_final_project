@@ -1,7 +1,7 @@
 [project]
 name = "llmsystem-final-project"
 version = "0.1.0"
-description = "Add your description here"
+description = "FlashAttention kernels and MiniTorch integration for 11-868 final project"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

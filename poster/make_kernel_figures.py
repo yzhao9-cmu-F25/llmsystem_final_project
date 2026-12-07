@@ -178,26 +178,18 @@ def figure(version, color):
 
 
 PAGE = """<title>FlashAttention Kernel Versions</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono&display=swap">
 <style>
 /* layout: one column of full-width figures, each with its measured result underneath */
 :root {
   --bg: #f7f8fa; --fg: #1d2330; --muted: #6b7489; --cell: #e3e8ef; --acc: #d8364d; --on-acc: #ffffff;
   --w0: #3b6fd8; --w1: #12a37f; --w2: #c98d00; --w3: #8a4fd1; --panel: #ffffff; --line: #dde2ea;
-  --sans: "IBM Plex Sans", Inter, system-ui, sans-serif; --mono: "IBM Plex Mono", Menlo, monospace;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", Menlo, monospace;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #12151b; --fg: #e6e9ef; --muted: #98a1b3; --cell: #272d39; --acc: #ff6b7f; --on-acc: #12151b;
-  --w0: #6c96f0; --w1: #3cc79f; --w2: #e8b53a; --w3: #b183ec; --panel: #191d25; --line: #2b313d; color-scheme: dark } }
-:root[data-theme="dark"] {
-  --bg: #12151b; --fg: #e6e9ef; --muted: #98a1b3; --cell: #272d39; --acc: #ff6b7f; --on-acc: #12151b;
-  --w0: #6c96f0; --w1: #3cc79f; --w2: #e8b53a; --w3: #b183ec; --panel: #191d25; --line: #2b313d; color-scheme: dark }
 body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.55;
-  padding-block: 32px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  padding: 32px 16px 48px; }
 main { max-width: 860px; margin: 0 auto; display: grid; gap: 28px; }
-h1 { font-size: 1.6rem; margin: 0; text-wrap: balance; }
+h1 { font-size: 1.6rem; margin: 0; }
 .lede { margin: 6px 0 0; color: var(--muted); max-width: 65ch; }
 figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
 .svgwrap { overflow-x: auto; }

@@ -1,15 +1,16 @@
 # NumPy attention reference
 
-Standalone learning skeletons for the project's FP32 causal attention forward
-and backward. These files depend only on NumPy and do not import MiniTorch or
-change the CUDA backend. Implementation bodies are intentionally left as TODOs.
+Standalone NumPy reference for the project's FP32 causal attention forward and
+backward. These files do not import MiniTorch or change the CUDA backend.
+`attention.py` implements dense and tiled paths used as an oracle for the CUDA
+kernels.
 
-Implement the functions in `attention.py` in this order:
+Suggested reading order in `attention.py`:
 
-1. `dense_forward`: establish a stable, full-matrix forward oracle.
-2. `dense_backward`: establish the analytical gradient oracle.
-3. `tiled_forward`: match the dense result using online softmax.
-4. `tiled_backward`: match the dense gradients using tile-local recomputation.
+1. `dense_forward`: full-matrix forward oracle.
+2. `dense_backward`: analytical gradient oracle.
+3. `tiled_forward`: online-softmax tiled forward.
+4. `tiled_backward`: tile-local recomputation for gradients.
 
 ## Interface
 
