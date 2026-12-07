@@ -1,6 +1,7 @@
 import numpy as np
 from .tensor import tensor, tensor_from_numpy
 from .tensor_functions import (zeros, ones)
+from .flash_attention_fn import flash_attention
 from .module import Module, Parameter
 from .modules_basic import (
     Embedding,
@@ -21,7 +22,8 @@ datatype = np.float32
 
 
 class MultiHeadAttention(Module):
-    def __init__(self, n_embd: int, n_head: int, causal: bool=False, p_dropout: float=0.1, bias: bool=True, backend: TensorBackend=None, use_fused_kernel: bool=False):
+    def __init__(self, n_embd: int, n_head: int, causal: bool=False, p_dropout: float=0.1, bias: bool=True, backend: TensorBackend=None, use_fused_kernel: bool=False,
+                 use_flash_attention: bool=False, attn_dropout: bool=True):
         super().__init__()
         """Implements Multi-Head Attention as described in "Attention Is All You Need"
 
@@ -45,6 +47,13 @@ class MultiHeadAttention(Module):
         self.causal    = causal
         self.attn_hidden_dim = n_embd // n_head
         self.use_fused_kernel = use_fused_kernel
+        # FlashAttention never materializes the attention probabilities, so it cannot apply
+        # dropout to them; attn_dropout=False turns that dropout off for the other paths too,
+        # which keeps comparisons fair. Residual / FFN dropout are unaffected.
+        self.use_flash_attention = use_flash_attention
+        self.attn_dropout = attn_dropout and not use_flash_attention
+        if use_flash_attention and not causal:
+            raise ValueError("the FlashAttention kernel only supports causal attention")
 
         ### BEGIN ASSIGN3_3
         self.q_projection = Linear(n_embd, n_embd, bias, backend)
@@ -107,7 +116,12 @@ class MultiHeadAttention(Module):
         _, _, _, v_dim = v.shape
         assert q_dim == k_dim == v_dim
         result = None
-        
+
+        if self.use_flash_attention:
+            k = kT.permute(0, 1, 3, 2)
+            result = flash_attention(q, k, v)
+            return result.permute(0, 2, 1, 3).contiguous().view(batch_size, queries_len, self.n_embd)
+
         if not self.use_fused_kernel:
             ### BEGIN ASSIGN3_3
             scores = (q @ kT) / (q_dim ** 0.5)
@@ -116,7 +130,8 @@ class MultiHeadAttention(Module):
                 scores = scores + mask
 
             attn = softmax(scores, dim=3)
-            attn = self.dropout(attn)
+            if self.attn_dropout:
+                attn = self.dropout(attn)
 
             result = attn @ v
             result = result.permute(0, 2, 1, 3).contiguous().view(batch_size, queries_len, self.n_embd)
@@ -130,7 +145,8 @@ class MultiHeadAttention(Module):
 
             pad_mask = zeros((batch_size, 1, 1, queries_len), backend=self.backend)
             attn = scores.attn_softmax(pad_mask)
-            attn = self.dropout(attn)
+            if self.attn_dropout:
+                attn = self.dropout(attn)
 
             result = attn @ v
             result = result.permute(0, 2, 1, 3).contiguous().view(batch_size, queries_len, self.n_embd)
@@ -198,7 +214,8 @@ class FeedForward(Module):
         return x
 
 class TransformerLayer(Module):
-    def __init__(self, n_embd: int, n_head: int, p_dropout: float=0.1, ln_eps: float=1e-8, bias: bool=True, backend: TensorBackend=None, use_fused_kernel: bool=False):
+    def __init__(self, n_embd: int, n_head: int, p_dropout: float=0.1, ln_eps: float=1e-8, bias: bool=True, backend: TensorBackend=None, use_fused_kernel: bool=False,
+                 use_flash_attention: bool=False, attn_dropout: bool=True):
         super().__init__()
         """A Transformer Layer in a Pre-LN Transformer.
 
@@ -218,7 +235,8 @@ class TransformerLayer(Module):
         
         ### BEGIN ASSIGN3_3
         self.attention = MultiHeadAttention(n_embd, n_head, causal=True, p_dropout=p_dropout, bias=bias,
-                                            backend=backend, use_fused_kernel=use_fused_kernel)
+                                            backend=backend, use_fused_kernel=use_fused_kernel,
+                                            use_flash_attention=use_flash_attention, attn_dropout=attn_dropout)
         self.ff = FeedForward(n_embd, p_dropout=p_dropout, bias=bias, backend=backend)
         ### END ASSIGN3_3
 
@@ -274,6 +292,8 @@ class DecoderLM(Module):
         bias: bool=True,
         backend: TensorBackend=None,
         use_fused_kernel: bool=False,
+        use_flash_attention: bool=False,
+        attn_dropout: bool=True,
     ):
         super().__init__()
         """A Full Decoder-only Pre-LN Transformer with 4 Transformer Layers.
@@ -305,10 +325,14 @@ class DecoderLM(Module):
         ### BEGIN ASSIGN3_3
         self.token_embeddings    = Embedding(n_vocab, n_embd, backend)
         self.position_embeddings = Embedding(n_positions, n_embd, backend)
-        self.t_layer_1           = TransformerLayer(n_embd, n_head, p_dropout, ln_eps, bias, backend, use_fused_kernel)
-        self.t_layer_2           = TransformerLayer(n_embd, n_head, p_dropout, ln_eps, bias, backend, use_fused_kernel)
-        self.t_layer_3           = TransformerLayer(n_embd, n_head, p_dropout, ln_eps, bias, backend, use_fused_kernel)
-        self.t_layer_4           = TransformerLayer(n_embd, n_head, p_dropout, ln_eps, bias, backend, use_fused_kernel)
+        self.t_layer_1           = TransformerLayer(n_embd, n_head, p_dropout, ln_eps, bias, backend, use_fused_kernel,
+                                                    use_flash_attention, attn_dropout)
+        self.t_layer_2           = TransformerLayer(n_embd, n_head, p_dropout, ln_eps, bias, backend, use_fused_kernel,
+                                                    use_flash_attention, attn_dropout)
+        self.t_layer_3           = TransformerLayer(n_embd, n_head, p_dropout, ln_eps, bias, backend, use_fused_kernel,
+                                                    use_flash_attention, attn_dropout)
+        self.t_layer_4           = TransformerLayer(n_embd, n_head, p_dropout, ln_eps, bias, backend, use_fused_kernel,
+                                                    use_flash_attention, attn_dropout)
         self.dropout             = Dropout(p_dropout)
         self.lm_head             = Linear(n_embd, n_vocab, bias, backend)
         ### END ASSIGN3_3

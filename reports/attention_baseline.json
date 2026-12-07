@@ -1,0 +1,124 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5080 Laptop GPU",
+  "torch_version": "2.9.1+cu128",
+  "torch_cuda_version": "12.8",
+  "numpy_version": "2.3.5",
+  "dtype": "float32",
+  "batch_size": 1,
+  "heads": 8,
+  "dim": 32,
+  "seed": 1234,
+  "causal": true,
+  "dropout": 0,
+  "requires_grad": false,
+  "warmup": 2,
+  "repeat": 5,
+  "rtol": 0.0001,
+  "atol": 1e-05,
+  "timing_scope": "attention forward wall time including backend allocations and copies",
+  "excluded": "input and mask creation, reference checks, projections, head merge, backward",
+  "results": [
+    {
+      "seq_len": 40,
+      "correctness": {
+        "unfused": {
+          "max_abs_error": 4.983666239688489e-07,
+          "relative_l2_error": 1.3469530961746898e-07
+        },
+        "hw4_fused_softmax": {
+          "max_abs_error": 4.4504679254375734e-07,
+          "relative_l2_error": 1.282179826084854e-07
+        }
+      },
+      "samples_ms": {
+        "unfused": [
+          11.89513399999953,
+          11.969053999997925,
+          10.652899000000104,
+          12.853214000003277,
+          10.319072999998014
+        ],
+        "hw4_fused_softmax": [
+          8.18636599999678,
+          8.18723500000118,
+          7.878492999999764,
+          8.147758999996313,
+          6.49428700000243
+        ]
+      },
+      "median_ms": {
+        "unfused": 11.89513399999953,
+        "hw4_fused_softmax": 8.147758999996313
+      },
+      "speedup_ratio_of_medians": 1.45992707933616
+    },
+    {
+      "seq_len": 128,
+      "correctness": {
+        "unfused": {
+          "max_abs_error": 6.287281510974907e-07,
+          "relative_l2_error": 1.8786334788329594e-07
+        },
+        "hw4_fused_softmax": {
+          "max_abs_error": 5.949542791761075e-07,
+          "relative_l2_error": 1.733737493640815e-07
+        }
+      },
+      "samples_ms": {
+        "unfused": [
+          13.537218000003293,
+          13.869471999996108,
+          14.422059000004595,
+          13.925738000004628,
+          12.517214999995474
+        ],
+        "hw4_fused_softmax": [
+          7.301777000002119,
+          8.223554000004185,
+          10.838499999998419,
+          10.134247999999957,
+          7.178473000003294
+        ]
+      },
+      "median_ms": {
+        "unfused": 13.869471999996108,
+        "hw4_fused_softmax": 8.223554000004185
+      },
+      "speedup_ratio_of_medians": 1.6865544994279906
+    },
+    {
+      "seq_len": 512,
+      "correctness": {
+        "unfused": {
+          "max_abs_error": 7.500497595236411e-07,
+          "relative_l2_error": 2.778405495760607e-07
+        },
+        "hw4_fused_softmax": {
+          "max_abs_error": 5.145625514568763e-07,
+          "relative_l2_error": 2.422252808980965e-07
+        }
+      },
+      "samples_ms": {
+        "unfused": [
+          63.30869199999967,
+          64.6479339999999,
+          69.18242900000138,
+          70.83840500000349,
+          68.65403100000123
+        ],
+        "hw4_fused_softmax": [
+          37.297997999999666,
+          36.016529999997715,
+          39.97491599999847,
+          36.42338600000272,
+          37.39010700000023
+        ]
+      },
+      "median_ms": {
+        "unfused": 68.65403100000123,
+        "hw4_fused_softmax": 37.297997999999666
+      },
+      "speedup_ratio_of_medians": 1.8406894386128134
+    }
+  ]
+}

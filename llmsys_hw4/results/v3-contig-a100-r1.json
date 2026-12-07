@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "label": "v3-contig-a100-r1",
+    "date": "2026-12-02T07:36:19",
+    "gpu": "NVIDIA A100-SXM4-40GB",
+    "git_commit": "unknown",
+    "kernel_md5": "58177888d6e3e085ae9c54c519e76292",
+    "batch": 1,
+    "heads": 8,
+    "dim": 32,
+    "causal": true,
+    "dtype": "fp32",
+    "flash_timing": "median of 5 after 2 warmup",
+    "baseline_timing": "median of 3 after 1 warmup"
+  },
+  "results": [
+    {
+      "length": 512,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.11233200000049237,
+      "bwd": 1.9549219999994705,
+      "mem_mb": 4.03125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 1024,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.22007499999787683,
+      "bwd": 5.65991099999863,
+      "mem_mb": 8.0625,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 2048,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 0.4989609999981326,
+      "bwd": 22.597204000000204,
+      "mem_mb": 16.125,
+      "mem_where": "GPU"
+    },
+    {
+      "length": 4096,
+      "mode": "flash",
+      "status": "ok",
+      "fwd": 1.2578979999986473,
+      "bwd": 62.339033999997184,
+      "mem_mb": 32.25,
+      "mem_where": "GPU"
+    }
+  ]
+}
